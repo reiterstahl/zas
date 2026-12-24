@@ -1,0 +1,130 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="arte/zas-animado-fondo-oscuro.svg">
+  <img src="arte/zas-animado.svg" width="360" alt="Zas">
+</picture>
+
+**Doble clic. Zas. Ahí está tu foto.**
+
+Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto aparezca *ya*.
+
+[English](README.md) · **Español**
+
+</div>
+
+![Una foto que crece desde el doble clic hasta llenar la pantalla](docs/img/apertura.png)
+
+## La meta
+
+**Hacer el visor de imágenes más rápido del mundo.**
+
+Es una meta, no una afirmación. Lo vamos a decir recién cuando lo demuestre una [medición pública que cualquiera pueda repetir](docs/medicion.es.md). Esa herramienta ya es parte de este repositorio.
+
+## La consigna
+
+**Si no ayuda a ver la foto, queda afuera.**
+
+- Abrir, zoom, siguiente, cerrar. Nada más.
+- Sin edición, sin catálogo, sin nube, sin cuentas.
+- Sin ninguna conexión a Internet: tus fotos no salen de tu computadora.
+- Nada puede demorar la primera imagen. Ni siquiera nuestro propio logo.
+
+## Qué hace
+
+- **Galería:** recorré la carpeta con las flechas. Las fotos vecinas se cargan por adelantado.
+- **Zoom:** rueda hacia el cursor, arrastrar para moverse y doble clic para el tamaño real.
+- **Formatos:** JPEG, PNG, WebP, BMP y GIF (primer cuadro).
+- **Fotos de celular siempre derechas**, gracias a la orientación EXIF.
+- **Efecto de apertura (opcional):** la foto crece desde donde hiciste doble clic.
+- **Liviano:** un programa de 2 MB con un instalador de menos de 1 MB.
+
+![Zas mostrando una foto a pantalla completa, con su nombre y posición en la carpeta](docs/img/galeria.jpg)
+
+## Estado
+
+Versión 0.2.0, en desarrollo activo. Funciona y se está probando en Windows. Por ahora la interfaz del visor está en español; el instalador sigue el idioma de Windows (español o inglés).
+
+## Instalar
+
+Necesita Windows 10 o posterior, de 64 bits.
+
+1. Ejecutá `Instalar-Zas-0.2.0.exe`. Se instala solo para tu usuario y no pide permisos de administrador.
+2. Elegí si querés el efecto de apertura.
+3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
+
+Todavía no hay descargas públicas; por ahora el instalador se [compila desde el código](#compilar). No tiene firma digital, así que SmartScreen puede mostrar una advertencia.
+
+## Controles
+
+| Para | Teclado | Ratón |
+|---|---|---|
+| Siguiente / anterior | <kbd>→</kbd> <kbd>←</kbd>, <kbd>Espacio</kbd> / <kbd>Retroceso</kbd>, <kbd>AvPág</kbd> / <kbd>RePág</kbd> | Botones laterales |
+| Primera / última | <kbd>Inicio</kbd> / <kbd>Fin</kbd> | |
+| Zoom | <kbd>+</kbd> <kbd>-</kbd> | Rueda |
+| Tamaño real / ajustar | <kbd>1</kbd> / <kbd>0</kbd> | Doble clic alterna |
+| Moverse | | Arrastrar |
+| Pantalla completa / ventana | <kbd>F</kbd> o <kbd>F11</kbd> | |
+| Efecto de apertura sí / no | <kbd>E</kbd> | |
+| Abrir otra imagen | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarla sobre la ventana |
+| Cerrar | <kbd>Esc</kbd> | |
+
+## Por qué es rápido
+
+1. **Nunca decodifica de más.** Un JPEG se puede decodificar directamente a 1/2, 1/4 o 1/8 de su tamaño: Zas elige el menor que todavía cubre la pantalla.
+2. **Todo empieza a la vez.** La foto ya se está decodificando mientras se crea la ventana.
+3. **El primer cuadro no espera a la tarjeta gráfica.** Se pinta con GDI; la GPU se prepara con la foto ya a la vista y después se encarga del zoom y el desplazamiento.
+4. **La siguiente ya está lista.** Las vecinas se decodifican en segundo plano, en hilos que nunca demoran a la actual.
+5. **Las bibliotecas se cargan al usarlas.** Direct3D, Direct2D y DirectWrite no se cargan al arrancar.
+
+## Tecnologías
+
+| Tecnología | Para qué se usa |
+|---|---|
+| [Rust](https://www.rust-lang.org) | Todo el programa, compilado a código nativo, sin runtime ni framework de interfaz |
+| [windows-rs](https://github.com/microsoft/windows-rs) | Acceso directo a la API de Windows |
+| Win32 y GDI | Ventana, teclado y ratón, primer cuadro y efecto de apertura |
+| Direct3D 11, Direct2D y DirectWrite | Zoom, desplazamiento, textos y logo animado |
+| [libjpeg-turbo](https://libjpeg-turbo.org) | Decodificación de JPEG con instrucciones SIMD |
+| [image](https://github.com/image-rs/image) | PNG, WebP, GIF y BMP |
+| [NSIS](https://nsis.sourceforge.io) | Instalador |
+| Docker, MinGW-w64 y Wine | Compilar y probar para Windows desde Linux |
+
+## Estructura
+
+| Carpeta | Contenido |
+|---|---|
+| `crates/nucleo` | Núcleo: decodificación, escalado, galería y zoom. No depende del sistema operativo, listo para una futura versión de Mac |
+| `crates/zas` | El visor para Windows |
+| `crates/medidor` | La herramienta de medición |
+| `instalador` | Guion del instalador |
+| `arte` | Logo, icono y animación |
+| `tools` | Compilación y pruebas |
+
+## Compilar
+
+Solo hacen falta Linux y Docker:
+
+```bash
+tools/compilar.sh --pruebas   # pruebas, clippy y compilación; deja todo en dist/
+tools/probar-wine.sh          # usa el visor y el instalador en Wine y guarda capturas
+```
+
+Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [Cómo se mide](docs/medicion.es.md).
+
+## Hoja de ruta
+
+- [x] Prototipo y herramienta de medición
+- [x] Galería, zoom, formatos y orientación
+- [x] Instalador y efecto de apertura opcional
+- [ ] Decodificar más rápido los JPEG grandes
+- [ ] GIF animados y perfiles de color
+- [ ] HEIC y AVIF
+- [ ] Comparación publicada contra otros visores
+- [ ] macOS
+
+## Licencia
+
+Zas va a ser software libre. La licencia se definirá antes de hacer público el repositorio.
+
+El instalador incluye `LICENCIAS.txt`, con las licencias de todas las bibliotecas que usa Zas. La lectura de JPEG se basa en parte en el trabajo del Independent JPEG Group.

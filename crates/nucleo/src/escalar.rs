@@ -101,6 +101,48 @@ fn tramos(origen: usize, destino: usize) -> Vec<Tramo> {
         .collect()
 }
 
+/// Escala a cualquier tamaño por interpolación bilineal: rápida, pensada para cuadros de animación.
+///
+/// `destino` tiene filas de `paso` píxeles, de las que se usan `ancho`.
+pub fn estirar(origen: &Mapa, destino: &mut [u8], paso: usize, (ancho, alto): (usize, usize)) {
+    assert!(ancho > 0 && ancho <= paso && destino.len() >= paso * alto * 4);
+    // Posición en el origen en coma fija de 8 bits, alineando los centros de los píxeles.
+    let puntos = |desde: usize, hasta: usize| -> Vec<(usize, usize, u32)> {
+        (0..hasta)
+            .map(|i| {
+                let p = ((2 * i + 1) * desde * 128 / hasta).saturating_sub(128);
+                let a = (p >> 8).min(desde - 1);
+                (a, (a + 1).min(desde - 1), (p & 255) as u32)
+            })
+            .collect()
+    };
+    let (columnas, filas) = (puntos(origen.ancho, ancho), puntos(origen.alto, alto));
+    let (pixeles, _) = origen.bgrx.as_chunks::<4>();
+    let hilos = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let por_hilo = alto.div_ceil(hilos).max(1);
+    std::thread::scope(|s| {
+        let trozos = destino[..paso * alto * 4].chunks_mut(por_hilo * paso * 4);
+        for (trozo, filas) in trozos.zip(filas.chunks(por_hilo)) {
+            let columnas = &columnas;
+            s.spawn(move || {
+                for (fila, &(y0, y1, fy)) in trozo.chunks_exact_mut(paso * 4).zip(filas) {
+                    let arriba = &pixeles[y0 * origen.ancho..][..origen.ancho];
+                    let abajo = &pixeles[y1 * origen.ancho..][..origen.ancho];
+                    for (px, &(x0, x1, fx)) in fila.as_chunks_mut::<4>().0.iter_mut().zip(columnas)
+                    {
+                        for c in 0..4 {
+                            let mezcla =
+                                |f: &[[u8; 4]]| f[x0][c] as u32 * (256 - fx) + f[x1][c] as u32 * fx;
+                            let v = mezcla(arriba) * (256 - fy) + mezcla(abajo) * fy;
+                            px[c] = ((v + (1 << 15)) >> 16) as u8;
+                        }
+                    }
+                }
+            });
+        }
+    });
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -124,6 +166,22 @@ mod pruebas {
         m.bgrx[0] = 200; // un píxel de cuatro en el primer bloque
         let r = reducir(&m, 2, 1);
         assert_eq!((r.bgrx[0], r.bgrx[4]), (50, 0));
+    }
+
+    #[test]
+    fn estirar_conserva_los_lisos_y_copia_a_igual_tamano() {
+        let mut destino = vec![9u8; 20 * 7 * 4];
+        estirar(&liso(50, 30, [1, 2, 3, 255]), &mut destino, 20, (13, 7));
+        for fila in destino.chunks_exact(80) {
+            assert!(fila[..52].as_chunks::<4>().0.iter().all(|p| *p == [1, 2, 3, 255]));
+            assert!(fila[52..].iter().all(|&b| b == 9), "no toca lo que sobra de la fila");
+        }
+        let m = Mapa { ancho: 5, alto: 3, bgrx: (0..60).collect() };
+        let mut igual = vec![0u8; 60];
+        estirar(&m, &mut igual, 5, (5, 3));
+        assert_eq!(igual, m.bgrx);
+        estirar(&liso(1, 1, [7; 4]), &mut destino, 20, (20, 7));
+        assert!(destino.iter().all(|&b| b == 7));
     }
 
     #[test]

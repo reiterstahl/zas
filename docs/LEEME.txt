@@ -1,12 +1,14 @@
-﻿ZAS 0.1.0 - fase 1
+﻿ZAS - versión portable
 
 Arrastrá una imagen sobre zas.exe, o abrilo y elegí una.
+Para usarlo como visor predeterminado conviene el instalador.
 
   Flechas            siguiente / anterior
   Rueda, + y -       zoom
   Doble clic         tamaño real / ajustar
   Arrastrar          moverse con zoom
   F o F11            pantalla completa / ventana
+  E                  efecto de apertura sí / no
   Ctrl+O             abrir otra
   Esc                cerrar
 

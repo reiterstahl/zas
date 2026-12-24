@@ -1,11 +1,14 @@
 #![windows_subsystem = "windows"]
 //! Zas: abre una foto lo antes posible y deja recorrer su carpeta.
 //!
-//! `zas [foto] [--pintor gdi|d3d11] [--tiempos archivo.txt]`
+//! `zas [foto] [--efecto ms] [--pintor gdi|d3d11] [--tiempos archivo.txt]`
 //!
 //! El primer cuadro se pinta con GDI, que no espera a la tarjeta gráfica. La GPU se prepara
 //! después y toma el control para el zoom. `--pintor d3d11` obliga a esperarla, para comparar.
+//! `--efecto` fija la duración del efecto de apertura, o lo apaga con 0, sin mirar la preferencia.
 
+#[cfg(windows)]
+mod apertura;
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]

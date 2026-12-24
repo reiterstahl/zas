@@ -134,3 +134,30 @@ pub fn elegir_archivo(hwnd: HWND) -> Option<PathBuf> {
     let n = ruta.iter().position(|&c| c == 0)?;
     Some(OsString::from_wide(&ruta[..n]).into())
 }
+
+const CLAVE: PCWSTR = w!("Software\\Zas");
+const EFECTO: PCWSTR = w!("EfectoApertura");
+const HKCU: isize = 0x8000_0001_u32 as i32 as isize;
+
+/// Preferencia del efecto de apertura. Apagada mientras nadie la encienda.
+pub fn leer_efecto() -> bool {
+    type F =
+        unsafe extern "system" fn(isize, PCWSTR, PCWSTR, u32, *mut u32, *mut u32, *mut u32) -> u32;
+    const SOLO_DWORD: u32 = 0x10;
+    // kernelbase ya está cargada en todo proceso; advapi32 no.
+    let Ok(f) = funcion(w!("kernelbase.dll"), s!("RegGetValueW")) else { return false };
+    let (mut valor, mut largo) = (0u32, 4u32);
+    unsafe {
+        let f: F = std::mem::transmute(f);
+        let nulo = std::ptr::null_mut();
+        f(HKCU, CLAVE, EFECTO, SOLO_DWORD, nulo, &mut valor, &mut largo) == 0 && valor != 0
+    }
+}
+
+pub fn guardar_efecto(si: bool) -> bool {
+    type F = unsafe extern "system" fn(isize, PCWSTR, PCWSTR, u32, *const u32, u32) -> u32;
+    const REG_DWORD: u32 = 4;
+    let Ok(f) = funcion(w!("advapi32.dll"), s!("RegSetKeyValueW")) else { return false };
+    let f: F = unsafe { std::mem::transmute(f) };
+    unsafe { f(HKCU, CLAVE, EFECTO, REG_DWORD, &(si as u32), 4) == 0 }
+}

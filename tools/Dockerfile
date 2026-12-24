@@ -6,6 +6,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN rustup target add x86_64-pc-windows-gnu && rustup component add clippy rustfmt
 ENV CARGO_HOME=/cache/cargo CARGO_TARGET_DIR=/src/target
 RUN mkdir -p /cache/cargo && chmod 777 /cache /cache/cargo
+RUN apt-get update && apt-get install -y --no-install-recommends nsis python3 \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 
 FROM debian:trixie-slim AS probar
@@ -19,3 +21,6 @@ f = TTFont('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'); \
 [f['name'].setName('SegoeUI' if n.nameID == 6 else 'Segoe UI', n.nameID, n.platformID, n.platEncID, n.langID) \
  for n in list(f['name'].names) if n.nameID in (1, 4, 6, 16)]; \
 f.save('/usr/share/fonts/truetype/segoe-de-prueba.ttf')"
+# El instalador de NSIS es de 32 bits.
+RUN dpkg --add-architecture i386 && apt-get update \
+    && apt-get install -y --no-install-recommends wine32:i386 && rm -rf /var/lib/apt/lists/*

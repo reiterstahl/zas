@@ -154,4 +154,18 @@ mod pruebas {
         assert!(!g.mover(1));
         assert_eq!(g.cercanas(-1).len(), 1);
     }
+
+    #[test]
+    fn el_instalador_registra_las_mismas_extensiones() {
+        let guion = include_str!("../../../instalador/zas.nsi");
+        let mut registradas: Vec<&str> = guion
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("!insertmacro ${ACCION} \""))
+            .filter_map(|l| l.split('"').next())
+            .collect();
+        let mut leidas = EXTENSIONES.to_vec();
+        registradas.sort();
+        leidas.sort();
+        assert_eq!(registradas, leidas);
+    }
 }

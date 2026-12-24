@@ -10,7 +10,7 @@ mod orientacion;
 mod vista;
 
 pub use cargador::{Cargador, Resultado};
-pub use escalar::reducir;
+pub use escalar::{estirar, reducir};
 pub use foto::{Etapas, Foto, abrir, abrir_completa};
 pub use galeria::{EXTENSIONES, Galeria};
 pub use jpeg::Factores;

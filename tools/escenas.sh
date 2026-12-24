@@ -100,3 +100,66 @@ mediciones() {
   [ "$(grep -c ';ms\|[0-9]$' /salida/resultados/medidas.csv)" = 5 ] || echo 'FALLA: faltan medidas'
   cat /salida/resultados/etapas-*.txt; echo LISTO
 }
+
+apertura() {
+  xdotool mousemove 1500 850
+  # Lenta a propósito, para poder fotografiarla.
+  (wine zas.exe --efecto 6000 'Z:\muestras\zas-24mp.jpg' &)
+  for _ in $(seq 100); do [ "$(color 1500 850)" != 000000 ] && break; sleep 0.05; done
+  for i in 1 2 3 4 5; do foto "apertura-$i" 0.3; done
+  espera_titulo 'zas-24mp.jpg - Zas'; sleep 5
+  foto apertura-final; espera_color 'foto en su lugar' 960 540 ff00fe
+  tecla e; foto apertura-tecla 0.5; espera_blanco 'rótulo del efecto' 760 1000 400x60
+  valor efecto_encendido 'HKCU\Software\Zas' EfectoApertura 0x1
+  tecla e; sleep 0.5; valor efecto_apagado 'HKCU\Software\Zas' EfectoApertura 0x0
+  cierra; echo LISTO
+}
+
+# Comprueba un valor del registro; «-» es el valor por defecto de la clave.
+valor() {
+  local v; [ "$3" = - ] && v=(/ve) || v=(/v "$3")
+  wine reg query "$2" "${v[@]}" 2>/dev/null | tr -d '\r' | grep -qF -- "$4" ||
+    echo "FALLA: $1: $2\\$3 no contiene $4"
+}
+no_existe() { ! wine reg query "$@" >/dev/null 2>&1 || echo "FALLA: quedó $*"; }
+
+instalador() {
+  preparar_carpeta
+  wine reg add 'HKCU\Software\Classes\.png\OpenWithProgids' /v Otro.Visor /f >/dev/null 2>&1
+  # Con ventanas: componentes, avance y final.
+  (wine instalar.exe &)
+  for _ in $(seq 100); do xdotool search --name '^Zas' >/dev/null 2>&1 && break; sleep 0.1; done
+  foto instalador-1 1; tecla Return; foto instalador-2 3
+  xdotool search --name '^Zas' windowkill %@ 2>/dev/null; wineserver -k; sleep 1
+
+  timeout 30 wine instalar.exe /S /EFECTO=1
+  local dir="$HOME/.wine/drive_c/users/$(whoami 2>/dev/null || echo "$USER")/AppData/Local/Programs/Zas"
+  [ -f "$dir/zas.exe" ] || dir=$(dirname "$(find "$HOME/.wine/drive_c/users" -name zas.exe | head -1)")
+  ls "$dir"
+  for f in zas.exe LICENCIAS.txt Desinstalar.exe; do [ -f "$dir/$f" ] || echo "FALLA: falta $f"; done
+  local c='HKCU\Software\Classes' x
+  for x in jpg:JPEG jpeg:JPEG png:PNG webp:WebP gif:GIF bmp:BMP; do
+    valor abrir-con "$c\\.${x%:*}\\OpenWithProgids" "Zas.${x#*:}" "Zas.${x#*:}"
+    valor capacidad 'HKCU\Software\Zas\Capabilities\FileAssociations' ".${x%:*}" "Zas.${x#*:}"
+    valor orden "$c\\Zas.${x#*:}\\shell\\open\\command" - '\zas.exe" "%1"'
+  done
+  valor registrada 'HKCU\Software\RegisteredApplications' Zas 'Software\Zas\Capabilities'
+  valor efecto 'HKCU\Software\Zas' EfectoApertura 0x1
+
+  # Abrir con la orden registrada, tal como lo hace el Explorador al ser predeterminado.
+  wine reg add "$c\\.jpg" /ve /d Zas.JPEG /f >/dev/null 2>&1
+  (wine start /unix '/tmp/fotos/foto 1.jpg' >/dev/null 2>&1 &)
+  espera_titulo 'foto 1.jpg - Zas'; sleep 2
+
+  # Reinstalar con el visor abierto: lo cierra y conserva la preferencia.
+  timeout 30 wine instalar.exe /S; [ -z "$(titulo)" ] || echo 'FALLA: no cerró Zas'
+  valor 'efecto conservado' 'HKCU\Software\Zas' EfectoApertura 0x1
+
+  timeout 30 wine "$dir/Desinstalar.exe" /S; sleep 3
+  [ ! -e "$dir" ] || echo "FALLA: quedó $(ls "$dir")"
+  no_existe 'HKCU\Software\Zas'; no_existe "$c\\Zas.JPEG"; no_existe "$c\\Applications\\zas.exe"
+  no_existe 'HKCU\Software\RegisteredApplications' /v Zas
+  no_existe "$c\\.png\\OpenWithProgids" /v Zas.PNG
+  valor 'lo ajeno sigue' "$c\\.png\\OpenWithProgids" Otro.Visor Otro.Visor
+  echo LISTO
+}

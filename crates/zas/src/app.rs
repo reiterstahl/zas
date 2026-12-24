@@ -3,16 +3,18 @@
 use crate::gpu::{Dispositivos, Escena, Gpu, Textura};
 use crate::tiempos::{anotar, marcar};
 use crate::ventana::{self, Buzon};
-use crate::{dinamico, gdi};
+use crate::{apertura, dinamico, gdi};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, TINTA, pose};
 use zas_nucleo::{Cargador, Foto, Galeria, Vista, abrir_completa, encajar};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 pub const PACIENCIA: Duration = Duration::from_millis(150);
+/// Con el efecto encendido hay algo por ver al final: conviene aguantar un poco más.
+const PACIENCIA_CON_EFECTO: Duration = Duration::from_millis(400);
 const DURACION_ROTULO: Duration = Duration::from_millis(1400);
 const PASO_ZOOM: f64 = 1.25;
 
@@ -21,6 +23,8 @@ pub struct Opciones {
     pub foto: Option<PathBuf>,
     pub esperar_gpu: bool,
     pub tiempos: Option<PathBuf>,
+    /// Duración del efecto de apertura y punto de la pantalla del que sale la foto.
+    pub efecto: Option<(Duration, POINT)>,
 }
 
 /// Lo que los otros hilos le cuentan a la ventana.
@@ -134,7 +138,9 @@ impl App {
         self.error = None;
         self.revisar();
         if self.esperando.is_some() {
-            ventana::temporizar(self.hwnd, ventana::T_ESPERA, PACIENCIA);
+            let con_efecto = !self.visible && self.opciones.efecto.is_some();
+            let paciencia = if con_efecto { PACIENCIA_CON_EFECTO } else { PACIENCIA };
+            ventana::temporizar(self.hwnd, ventana::T_ESPERA, paciencia);
         }
     }
 
@@ -367,6 +373,8 @@ impl App {
             return;
         }
         marcar("foto");
+        // Se suelta al final, cuando la ventana ya está pintada debajo.
+        let _apertura = self.volar();
         self.mostrar_ventana();
         marcar("pintado");
         if let Some(archivo) = &self.opciones.tiempos {
@@ -377,6 +385,26 @@ impl App {
             return ventana::terminar();
         }
         self.preparar_lo_demas();
+    }
+
+    fn volar(&mut self) -> Option<apertura::Apertura> {
+        let (dura, desde) = self.opciones.efecto?;
+        self.pedir_gpu(); // aprovecha el vuelo para prepararse
+        let mapa = &self.mostrada.as_ref()?.foto.mapa;
+        let (marco, densidad) = (ventana::marco(self.hwnd), ventana::densidad(self.hwnd));
+        apertura::volar(marco, desde, mapa, densidad, dura)
+            .inspect_err(|e| ventana::registrar(&format!("sin efecto de apertura: {e}")))
+            .ok()
+    }
+
+    pub fn alternar_efecto(&mut self) {
+        let si = !dinamico::leer_efecto();
+        self.rotular(match (dinamico::guardar_efecto(si), si) {
+            (true, true) => "Efecto de apertura: activado".into(),
+            (true, false) => "Efecto de apertura: desactivado".into(),
+            (false, _) => "No se pudo guardar la preferencia".into(),
+        });
+        self.pintar();
     }
 
     fn mostrar_ventana(&mut self) {

@@ -23,18 +23,7 @@ pub fn pintar(hwnd: HWND, (ancho, alto): (usize, usize), mapa: Option<&Mapa>) {
         }
         _ = DeleteObject(pincel.into());
         if let Some(m) = mapa {
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: w,
-                    biHeight: -h, // negativo: la primera fila es la de arriba
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
+            let info = describir(m.ancho, m.alto);
             let datos = m.bgrx.as_ptr().cast();
             SetDIBitsToDevice(
                 dc,
@@ -52,5 +41,21 @@ pub fn pintar(hwnd: HWND, (ancho, alto): (usize, usize), mapa: Option<&Mapa>) {
             );
         }
         ReleaseDC(Some(hwnd), dc);
+    }
+}
+
+/// Formato de un `Mapa` para GDI.
+pub fn describir(ancho: usize, alto: usize) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: ancho as i32,
+            biHeight: -(alto as i32), // negativo: la primera fila es la de arriba
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
     }
 }

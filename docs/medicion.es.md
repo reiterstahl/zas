@@ -1,0 +1,40 @@
+[English](measuring.md) · **Español**
+
+# Cómo se mide
+
+Decir «el más rápido» sin números no vale. Por eso Zas trae su propio medidor, que trata igual a todos los visores.
+
+## Método
+
+`medidor.exe` abre cada visor con una foto de prueba y vigila la pantalla con Desktop Duplication. El tiempo termina en el cuadro donde aparece el bloque magenta de la foto. No usa datos que informe el visor.
+
+- La precisión es de un cuadro: 16,7 ms a 60 Hz.
+- El orden de los visores rota en cada corrida.
+- La primera corrida va aparte, porque puede incluir la carga del programa desde el disco.
+- La foto se lee antes, así que todos la encuentran en la caché de Windows.
+- Entre corridas cierra el proceso que abrió. Si un visor ya estaba abierto, lo omite.
+- Zas se mide sin el efecto de apertura.
+
+Las fotos se generan en el momento y siempre son iguales: 24 MP por defecto; con `--completo`, también 12 y 45 MP.
+
+## Uso
+
+Con `zas.exe` y `medidor.exe` en la misma carpeta, cerrá los visores abiertos, ejecutá `medidor.exe` y no toques nada hasta que termine.
+
+```
+medidor.exe [--corridas 11] [--completo] [--visor "Nombre=C:\ruta\visor.exe"]
+```
+
+Reconoce solo, si están en su carpeta habitual: IrfanView, JPEGView, ImageGlass, FastStone, XnView MP, Honeyview, nomacs, qView y QuickView. Los portables se agregan con `--visor`.
+
+Los resultados quedan en `resultados/`:
+
+- `resumen.md`: la tabla comparativa.
+- `medidas.csv`: cada medición.
+- `etapas-*.txt`: el desglose interno de Zas. Las marcas van en ms desde que Windows crea el proceso; con `dura_`, lo que tomó cada etapa.
+
+## Limitaciones
+
+- Zas abre a pantalla completa y otros en ventana: Zas pinta más píxeles.
+- Un visor que muestre primero una versión borrosa cuenta desde esa versión.
+- No mide la app Fotos de Windows, que no se abre como un programa común.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compila Zas para Windows y deja el paquete en dist/. Con --pruebas, corre a la vez pruebas,
+# Compila Zas para Windows y deja el visor, el medidor y el instalador en dist/. Con --pruebas, corre a la vez pruebas,
 # formato y clippy; cada tarea usa su propia carpeta de target, así no se esperan entre sí.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -29,4 +29,17 @@ for nombre in "${!tareas[@]}"; do
 done
 [[ $fallo == 0 ]] || exit 1
 cp target/$W/release/{zas,medidor}.exe dist/
-ls -l dist/*.exe
+
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+declare -A tareas=()
+lanzar instalador sh -c "python3 tools/licencias.py && makensis -V2 -WX -DVERSION=$version instalador/zas.nsi"
+if wait "${tareas[instalador]}"; then echo "✔ instalador"
+else echo "✘ instalador"; cat "$registro/instalador"; exit 1; fi
+python3 - "$version" <<'PY'
+import sys, zipfile
+v = sys.argv[1]
+with zipfile.ZipFile(f"dist/Zas-portable-{v}.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    for origen in ("dist/zas.exe", "dist/medidor.exe", "dist/LICENCIAS.txt", "docs/LEEME.txt"):
+        z.write(origen, f"Zas-{v}/" + origen.split("/")[1])
+PY
+ls -l dist/

@@ -1,8 +1,8 @@
 //! La ventana de Windows: crea, traduce mensajes en acciones y ofrece utilidades a `App`.
 
 use crate::app::{App, Mensaje, Opciones};
-use crate::dinamico;
 use crate::tiempos::marcar;
+use crate::{apertura, dinamico};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -60,8 +60,8 @@ fn con_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 
 pub fn ejecutar() {
     marcar("inicio");
-    let opciones = leer_opciones();
-    let pantalla = pantalla_del_cursor();
+    let (pantalla, cursor) = pantalla_del_cursor();
+    let opciones = leer_opciones(cursor);
     let (tx, rx) = mpsc::channel();
     let buzon = Buzon(tx);
     RECIBIDOS.set(Some(rx));
@@ -99,28 +99,39 @@ pub fn ejecutar() {
     std::process::exit(0);
 }
 
-fn leer_opciones() -> Opciones {
+fn leer_opciones(cursor: POINT) -> Opciones {
     let mut o = Opciones::default();
+    let mut efecto = None;
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
         match a.to_str() {
-            Some("--pintor") => o.esperar_gpu = args.next().is_some_and(|p| p == "d3d11"),
+            Some("--pintor") => {
+                o.esperar_gpu = args.next().is_some_and(|p| p == "d3d11");
+                efecto = Some(Duration::ZERO); // son mediciones: nada de adornos
+            }
+            Some("--efecto") => {
+                let ms = args.next().and_then(|v| v.to_str()?.parse().ok()).unwrap_or(0);
+                efecto = Some(Duration::from_millis(ms));
+            }
             Some("--tiempos") => o.tiempos = args.next().map(PathBuf::from),
             // Absoluta, para poder leer su carpeta y compararla con lo que haya adentro.
             _ => o.foto = std::path::absolute(&a).ok().or(Some(a.into())),
         }
     }
+    let dura = efecto.or_else(|| dinamico::leer_efecto().then_some(apertura::DURACION));
+    o.efecto = dura.filter(|d| !d.is_zero()).map(|d| (d, cursor));
     o
 }
 
-fn pantalla_del_cursor() -> MONITORINFO {
+/// La pantalla donde se hizo doble clic y el punto exacto.
+fn pantalla_del_cursor() -> (MONITORINFO, POINT) {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut p = POINT::default();
     unsafe {
-        let mut p = POINT::default();
         _ = GetCursorPos(&mut p);
         _ = GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY), &mut info);
     }
-    info
+    (info, p)
 }
 
 /// Con foto, ocupa la pantalla entera; sin foto, es una ventana común centrada.
@@ -208,6 +219,60 @@ extern "system" fn procedimiento_lienzo(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
         }
         _ => unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
+}
+
+/// Ventana lisa del color de la marca, invisible para el ratón, el teclado y la barra de tareas.
+pub fn crear_de_paso(r: &RECT) -> Result<HWND> {
+    unsafe {
+        let modulo = GetModuleHandleW(None)?;
+        let [rojo, verde, azul] = TINTA.map(u32::from);
+        let clase = WNDCLASSW {
+            lpfnWndProc: Some(procedimiento_de_paso),
+            hInstance: modulo.into(),
+            hbrBackground: CreateSolidBrush(COLORREF(azul << 16 | verde << 8 | rojo)),
+            lpszClassName: w!("ZasApertura"),
+            ..Default::default()
+        };
+        RegisterClassW(&clase); // la segunda vez falla sin consecuencias
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("ZasApertura"),
+            None,
+            WS_POPUP,
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top,
+            None,
+            None,
+            Some(modulo.into()),
+            None,
+        )?;
+        let si = BOOL::from(true);
+        let valor = (&raw const si).cast();
+        _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            valor,
+            size_of::<BOOL>() as u32,
+        );
+        _ = ShowWindow(hwnd, SW_SHOWNA);
+        Ok(hwnd)
+    }
+}
+
+extern "system" fn procedimiento_de_paso(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe { DefWindowProcW(h, msg, wp, lp) }
+}
+
+pub fn con_opacidad(hwnd: HWND, opacidad: u8) {
+    unsafe { _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), opacidad, LWA_ALPHA) };
+}
+
+pub fn marco(hwnd: HWND) -> RECT {
+    let mut r = RECT::default();
+    unsafe { _ = GetWindowRect(hwnd, &mut r) };
+    r
 }
 
 pub fn acomodar_lienzo(lienzo: HWND, (ancho, alto): (usize, usize)) {
@@ -351,6 +416,7 @@ fn tecla(hwnd: HWND, vk: VIRTUAL_KEY, repetida: bool) -> Option<()> {
         VK_END => con_app(|a| a.ir_al_extremo(true)),
         VK_ADD | VK_OEM_PLUS => con_app(|a| a.zoom(1.0, None)),
         VK_SUBTRACT | VK_OEM_MINUS => con_app(|a| a.zoom(-1.0, None)),
+        VK_E if !repetida => con_app(App::alternar_efecto),
         VK_0 | VK_NUMPAD0 => con_app(App::ajustar),
         VK_1 | VK_NUMPAD1 => con_app(|a| a.escala_real(None)),
         VK_RETURN if con_app(|a| a.en_bienvenida()) == Some(true) => {

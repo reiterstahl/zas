@@ -29,6 +29,8 @@ pub struct Compuesta {
     /// Lo que se ve mientras dura el efecto, en lugar de `dibujo`.
     en_vuelo: Option<IDCompositionVisual>,
     dibujo_puesto: bool,
+    /// El dibujo al que hay que darle paso, ver `relevar`.
+    saliente: Option<IDCompositionVisual>,
     fondo: Option<([u8; 3], f32)>,
 }
 
@@ -64,6 +66,7 @@ impl Compuesta {
                 dibujo,
                 en_vuelo: None,
                 dibujo_puesto: false,
+                saliente: None,
                 fondo: None,
                 dc,
             };
@@ -80,6 +83,37 @@ impl Compuesta {
         }
     }
 
+    /// Cambia de dónde sale el dibujo. El anterior queda a la vista hasta que haya algo nuevo.
+    pub fn relevar(&mut self, cadena: &IDXGISwapChain1) -> Result<()> {
+        unsafe {
+            let nuevo = self.dc.CreateVisual()?;
+            nuevo.SetContent(cadena)?;
+            let anterior = std::mem::replace(&mut self.dibujo, nuevo);
+            // Con dos relevos seguidos, el del medio nunca llegó a verse.
+            if std::mem::take(&mut self.dibujo_puesto) {
+                self.saliente = Some(anterior);
+            }
+        }
+        Ok(())
+    }
+
+    /// Pone el dibujo por debajo de lo que tapa, que se ve igual, y espera a que esté en pantalla
+    /// para que eso se pueda quitar. En un solo paso podría faltar un cuadro.
+    fn poner_debajo(&mut self) -> Result<()> {
+        unsafe {
+            if !self.dibujo_puesto {
+                self.raiz.AddVisual(&self.dibujo, true, &self.telon)?;
+                self.dibujo_puesto = true;
+            }
+            self.dc.Commit()?;
+            self.dc.WaitForCommitCompletion()?;
+        }
+        for _ in 0..2 {
+            ventana::esperar_composicion();
+        }
+        Ok(())
+    }
+
     /// Lleva a la pantalla lo último que se dibujó, con este fondo. En pleno vuelo no toca nada.
     pub fn confirmar(&mut self, fondo: ([u8; 3], f32)) -> Result<()> {
         if self.en_vuelo.is_some() {
@@ -90,6 +124,12 @@ impl Compuesta {
                 self.pintar_telon(fondo.0)?;
                 self.opacidad.SetOpacity2(fondo.1)?;
                 self.fondo = Some(fondo);
+            }
+            if self.saliente.is_some() {
+                self.poner_debajo()?;
+            }
+            if let Some(anterior) = self.saliente.take() {
+                self.raiz.RemoveVisual(&anterior)?;
             }
             if !self.dibujo_puesto {
                 self.raiz.AddVisual(&self.dibujo, true, &self.telon)?;
@@ -135,7 +175,7 @@ impl Compuesta {
 
     /// Suelta la animación, la espera y deja puesto el dibujo.
     pub fn volar(&mut self, dura: Duration, fondo: ([u8; 3], f32)) -> Result<()> {
-        let Some(lugar) = &self.en_vuelo else { return Ok(()) };
+        let Some(lugar) = self.en_vuelo.clone() else { return Ok(()) };
         unsafe {
             self.dc.Commit()?;
             self.dc.WaitForCommitCompletion()?;
@@ -143,20 +183,10 @@ impl Compuesta {
             while comienzo.elapsed() < dura {
                 ventana::esperar_composicion();
             }
-            // El dibujo entra por debajo de la foto que llegó volando, que es igual, y ella se va
-            // recién cuando el dibujo ya está en pantalla. En un solo paso podía faltar un cuadro.
-            if !self.dibujo_puesto {
-                self.raiz.AddVisual(&self.dibujo, true, &self.telon)?;
-                self.dibujo_puesto = true;
-            }
             // La opacidad quedó a cargo de la animación: hay que fijarla.
             self.opacidad.SetOpacity2(fondo.1)?;
-            self.dc.Commit()?;
-            self.dc.WaitForCommitCompletion()?;
-            for _ in 0..2 {
-                ventana::esperar_composicion();
-            }
-            self.raiz.RemoveVisual(lugar)?;
+            self.poner_debajo()?;
+            self.raiz.RemoveVisual(&lugar)?;
         }
         self.en_vuelo = None;
         self.fondo = Some(fondo);

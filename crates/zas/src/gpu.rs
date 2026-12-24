@@ -3,6 +3,7 @@
 use crate::apertura::Vuelo;
 use crate::compositor::Compuesta;
 use crate::{dinamico, ventana};
+use std::cell::OnceCell;
 use std::time::Duration;
 use windows::Win32::Foundation::{DXGI_STATUS_OCCLUDED, HWND};
 use windows::Win32::Graphics::Direct2D::{Common::*, *};
@@ -18,30 +19,86 @@ use zas_nucleo::{Mapa, Rectangulo};
 pub struct Dispositivos {
     dxgi: IDXGIDevice1,
     d2d: ID2D1Device,
-    texto: IDWriteFactory,
+    provisional: bool,
 }
 
 // Se crean en un hilo y se entregan al de la ventana; nunca se usan desde dos a la vez.
 unsafe impl Send for Dispositivos {}
 
 impl Dispositivos {
-    pub fn crear() -> Result<Self> {
-        // Sin tarjeta utilizable, WARP hace lo mismo con el procesador.
-        let d3d = dinamico::dispositivo_d3d(D3D_DRIVER_TYPE_HARDWARE)
-            .or_else(|_| dinamico::dispositivo_d3d(D3D_DRIVER_TYPE_WARP))?;
+    /// El controlador de una tarjeta gráfica puede tardar 200 ms en cargarse. WARP dibuja con el
+    /// procesador y está listo en unos 15: con `provisional` alcanza para la primera foto, y la
+    /// tarjeta toma la posta después (ver `Gpu::relevar`).
+    pub fn crear(provisional: bool) -> Result<Self> {
+        let warp = || dinamico::dispositivo_d3d(D3D_DRIVER_TYPE_WARP);
+        let d3d = if provisional {
+            warp()?
+        } else {
+            // Sin tarjeta utilizable, WARP hace lo mismo.
+            dinamico::dispositivo_d3d(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| warp())?
+        };
         let dxgi: IDXGIDevice1 = d3d.cast()?;
         let d2d = dinamico::dispositivo_d2d(&dxgi.cast()?)?;
-        Ok(Self { dxgi, d2d, texto: dinamico::fabrica_de_texto()? })
+        Ok(Self { dxgi, d2d, provisional })
+    }
+
+    fn cadena(
+        &self,
+        (ancho, alto): (usize, usize),
+        lienzo: Option<HWND>,
+    ) -> Result<IDXGISwapChain1> {
+        let compuesta = lienzo.is_none();
+        let desc = DXGI_SWAP_CHAIN_DESC1 {
+            Width: ancho.max(1) as u32,
+            Height: alto.max(1) as u32,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            BufferCount: 2,
+            // Son los valores que exige cada tipo de salida.
+            Scaling: if compuesta { DXGI_SCALING_STRETCH } else { DXGI_SCALING_NONE },
+            AlphaMode: if compuesta {
+                DXGI_ALPHA_MODE_PREMULTIPLIED
+            } else {
+                DXGI_ALPHA_MODE_UNSPECIFIED
+            },
+            SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+            ..Default::default()
+        };
+        unsafe {
+            // Un solo cuadro en cola: lo que se ve sigue de cerca al ratón.
+            self.dxgi.SetMaximumFrameLatency(1)?;
+            let fabrica: IDXGIFactory2 = self.dxgi.GetAdapter()?.GetParent()?;
+            let Some(h) = lienzo else {
+                return fabrica.CreateSwapChainForComposition(&self.dxgi, &desc, None);
+            };
+            let cadena = fabrica.CreateSwapChainForHwnd(&self.dxgi, h, &desc, None, None)?;
+            _ = fabrica.MakeWindowAssociation(h, DXGI_MWA_NO_ALT_ENTER);
+            Ok(cadena)
+        }
+    }
+
+    fn contexto(&self) -> Result<(ID2D1DeviceContext, ID2D1SolidColorBrush)> {
+        unsafe {
+            let contexto = self.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            contexto.SetDpi(96.0, 96.0);
+            // El suavizado por colores de ClearType necesita saber qué hay detrás del texto.
+            contexto.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let pincel = contexto.CreateSolidColorBrush(&color(BLANCO, 1.0), None)?;
+            Ok((contexto, pincel))
+        }
     }
 }
 
 pub struct Gpu {
     contexto: ID2D1DeviceContext,
     cadena: IDXGISwapChain1,
-    texto: IDWriteFactory,
+    /// Se crea con el primer texto: la primera foto no lleva ninguno.
+    texto: OnceCell<IDWriteFactory>,
     pincel: ID2D1SolidColorBrush,
     logo: Option<(ID2D1PathGeometry, ID2D1PathGeometry)>,
     tamano: (f32, f32),
+    provisional: bool,
     /// Va al final para que se destruya después de la cadena que dibuja en ella.
     salida: Salida,
 }
@@ -117,55 +174,45 @@ impl Gpu {
         (ancho, alto): (usize, usize),
         compuesta: bool,
     ) -> Result<Self> {
-        unsafe {
-            // Un solo cuadro en cola: lo que se ve sigue de cerca al ratón.
-            d.dxgi.SetMaximumFrameLatency(1)?;
-            let fabrica: IDXGIFactory2 = d.dxgi.GetAdapter()?.GetParent()?;
-            let desc = DXGI_SWAP_CHAIN_DESC1 {
-                Width: ancho.max(1) as u32,
-                Height: alto.max(1) as u32,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                BufferCount: 2,
-                // Son los valores que exige cada tipo de salida.
-                Scaling: if compuesta { DXGI_SCALING_STRETCH } else { DXGI_SCALING_NONE },
-                AlphaMode: if compuesta {
-                    DXGI_ALPHA_MODE_PREMULTIPLIED
-                } else {
-                    DXGI_ALPHA_MODE_UNSPECIFIED
-                },
-                SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
-                ..Default::default()
-            };
-            let (cadena, salida) = if compuesta {
-                let cadena = fabrica.CreateSwapChainForComposition(&d.dxgi, &desc, None)?;
-                let c = Compuesta::nueva(padre, &d.dxgi, &cadena, (ancho, alto))?;
-                (cadena, Salida::Compuesta { ventana: padre, c: Box::new(c) })
-            } else {
-                let lienzo = Lienzo(ventana::crear_lienzo(padre, (ancho, alto))?);
-                let cadena =
-                    fabrica.CreateSwapChainForHwnd(&d.dxgi, lienzo.0, &desc, None, None)?;
-                _ = fabrica.MakeWindowAssociation(lienzo.0, DXGI_MWA_NO_ALT_ENTER);
-                (cadena, Salida::Lienzo { lienzo, a_la_vista: false })
-            };
-            let contexto = d.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
-            contexto.SetDpi(96.0, 96.0);
-            // El suavizado por colores de ClearType necesita saber qué hay detrás del texto.
-            contexto.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            let pincel = contexto.CreateSolidColorBrush(&color(BLANCO, 1.0), None)?;
-            let mut g = Self {
-                salida,
-                contexto,
-                cadena,
-                texto: d.texto.clone(),
-                pincel,
-                logo: None,
-                tamano: (0.0, 0.0),
-            };
-            g.enlazar((ancho, alto))?;
-            Ok(g)
-        }
+        let (cadena, salida) = if compuesta {
+            let cadena = d.cadena((ancho, alto), None)?;
+            let c = Compuesta::nueva(padre, &d.dxgi, &cadena, (ancho, alto))?;
+            (cadena, Salida::Compuesta { ventana: padre, c: Box::new(c) })
+        } else {
+            let lienzo = Lienzo(ventana::crear_lienzo(padre, (ancho, alto))?);
+            (d.cadena((ancho, alto), Some(lienzo.0))?, Salida::Lienzo { lienzo, a_la_vista: false })
+        };
+        let (contexto, pincel) = d.contexto()?;
+        let mut g = Self {
+            salida,
+            contexto,
+            cadena,
+            texto: OnceCell::new(),
+            pincel,
+            logo: None,
+            tamano: (0.0, 0.0),
+            provisional: d.provisional,
+        };
+        g.enlazar((ancho, alto))?;
+        Ok(g)
+    }
+
+    /// Sirve para la primera foto, pero falta que la tarjeta gráfica tome la posta.
+    pub fn es_provisional(&self) -> bool {
+        self.provisional
+    }
+
+    /// Sigue dibujando con otra gráfica, en la misma salida del compositor. Las texturas de antes
+    /// ya no sirven. Lo que está a la vista cambia recién con el próximo dibujo.
+    pub fn relevar(&mut self, d: Dispositivos, tamano: (usize, usize)) -> Result<()> {
+        let Salida::Compuesta { c, .. } = &mut self.salida else { return Ok(()) };
+        let cadena = d.cadena(tamano, None)?;
+        let (contexto, pincel) = d.contexto()?;
+        c.relevar(&cadena)?;
+        (self.contexto, self.pincel, self.cadena) = (contexto, pincel, cadena);
+        self.logo = None;
+        self.provisional = d.provisional;
+        self.enlazar(tamano)
     }
 
     pub fn es_compuesta(&self) -> bool {
@@ -352,8 +399,12 @@ impl Gpu {
 
     /// Texto centrado, sin partir los renglones: el que no entra se recorta con «…».
     unsafe fn componer_texto(&self, s: &str, cuerpo: f32, ancho: f32) -> Result<IDWriteTextLayout> {
+        if self.texto.get().is_none() {
+            _ = self.texto.set(dinamico::fabrica_de_texto()?);
+        }
+        let texto = self.texto.get().unwrap();
         unsafe {
-            let formato = self.texto.CreateTextFormat(
+            let formato = texto.CreateTextFormat(
                 w!("Segoe UI"),
                 None,
                 DWRITE_FONT_WEIGHT_NORMAL,
@@ -364,7 +415,7 @@ impl Gpu {
             )?;
             formato.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
             formato.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-            if let Ok(puntos) = self.texto.CreateEllipsisTrimmingSign(&formato) {
+            if let Ok(puntos) = texto.CreateEllipsisTrimmingSign(&formato) {
                 let recorte = DWRITE_TRIMMING {
                     granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
                     ..Default::default()
@@ -372,7 +423,7 @@ impl Gpu {
                 _ = formato.SetTrimming(&recorte, &puntos);
             }
             let utf16: Vec<u16> = s.encode_utf16().collect();
-            self.texto.CreateTextLayout(&utf16, &formato, ancho, cuerpo * 6.0)
+            texto.CreateTextLayout(&utf16, &formato, ancho, cuerpo * 6.0)
         }
     }
 

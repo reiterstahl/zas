@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::Com::*;
 use windows::Win32::System::{JobObjects::*, Performance::QueryPerformanceFrequency, Threading::*};
 use windows::Win32::UI::HiDpi::*;
-use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
-use windows::core::{HSTRING, PWSTR};
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWNORMAL, SetCursorPos};
+use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 const LIMITE: Duration = Duration::from_secs(15);
 const LIMITE_ETAPAS: Duration = Duration::from_secs(5);
@@ -37,15 +39,24 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
                 corridas = valor()?.parse().map_err(|_| "--corridas espera un número")?
             }
             "--completo" => todas = true,
+            "--solo" => {
+                let parte = valor()?;
+                lista.retain(|v| v.nombre.contains(parte.as_str()));
+            }
             "--visor" => {
                 let v = valor()?;
                 let (nombre, exe) =
                     v.split_once('=').ok_or("--visor espera Nombre=C:\\ruta.exe")?;
-                lista.push(Visor { nombre: nombre.into(), exe: exe.into(), args: vec![] });
+                lista.push(Visor {
+                    nombre: nombre.into(),
+                    exe: exe.into(),
+                    args: vec![],
+                    clase: None,
+                });
             }
             _ => {
                 return Err(format!(
-                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--visor Nombre=C:\\ruta.exe]..."
+                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--solo Nombre] [--visor Nombre=C:\\ruta.exe]..."
                 ));
             }
         }
@@ -167,14 +178,40 @@ fn esperar_pantalla_limpia(vigia: &mut Vigia) -> Result<(), String> {
     Err("la foto de prueba sigue en pantalla; cerrá los visores abiertos y volvé a medir".into())
 }
 
-/// Proceso dentro de un grupo que Windows cierra completo al soltarlo, con sus hijos.
-struct Proceso {
-    grupo: HANDLE,
-    proceso: HANDLE,
+enum Proceso {
+    /// Dentro de un grupo que Windows cierra completo al soltarlo, con sus hijos.
+    Propio { grupo: HANDLE, proceso: HANDLE },
+    /// El de una aplicación de la tienda lo crea Windows: se busca al cerrar. Antes de medir se
+    /// comprobó que no estuviera abierta, así que es el que se lanzó acá.
+    DeLaTienda { exe: PathBuf },
 }
 
 impl Proceso {
+    fn abrir_por_clase(visor: &Visor, clase: &HSTRING, foto: &Path) -> Self {
+        let (clase, foto) = (clase.clone(), HSTRING::from(foto));
+        // En otro hilo: mientras Windows la abre, hay que seguir mirando la pantalla.
+        std::thread::spawn(move || unsafe {
+            _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let mut orden = SHELLEXECUTEINFOW {
+                cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+                fMask: SEE_MASK_CLASSNAME | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+                lpVerb: w!("open"),
+                lpFile: PCWSTR(foto.as_ptr()),
+                lpClass: PCWSTR(clase.as_ptr()),
+                nShow: SW_SHOWNORMAL.0,
+                ..Default::default()
+            };
+            if let Err(e) = ShellExecuteExW(&mut orden) {
+                eprintln!("Windows no pudo abrir la aplicación: {e}");
+            }
+        });
+        Self::DeLaTienda { exe: visor.exe.clone() }
+    }
+
     fn abrir(visor: &Visor, foto: &Path) -> windows::core::Result<Self> {
+        if let Some(clase) = &visor.clase {
+            return Ok(Self::abrir_por_clase(visor, clase, foto));
+        }
         let mut orden = format!("\"{}\"", visor.exe.display());
         for a in &visor.args {
             orden += &format!(" {a}");
@@ -209,7 +246,7 @@ impl Proceso {
             let unido = AssignProcessToJobObject(grupo, p.hProcess);
             ResumeThread(p.hThread);
             _ = CloseHandle(p.hThread);
-            let este = Self { grupo, proceso: p.hProcess };
+            let este = Self::Propio { grupo, proceso: p.hProcess };
             unido.map(|_| este)
         }
     }
@@ -217,11 +254,25 @@ impl Proceso {
 
 impl Drop for Proceso {
     fn drop(&mut self) {
-        unsafe {
-            _ = TerminateProcess(self.proceso, 0);
-            _ = CloseHandle(self.grupo);
-            WaitForSingleObject(self.proceso, 3000);
-            _ = CloseHandle(self.proceso);
+        let cerrar = |proceso: HANDLE| unsafe {
+            WaitForSingleObject(proceso, 3000);
+            _ = CloseHandle(proceso);
+        };
+        match self {
+            Self::Propio { grupo, proceso } => unsafe {
+                _ = TerminateProcess(*proceso, 0);
+                _ = CloseHandle(*grupo);
+                cerrar(*proceso);
+            },
+            Self::DeLaTienda { exe } => {
+                for pid in visores::procesos(exe) {
+                    let permisos = PROCESS_TERMINATE | PROCESS_SYNCHRONIZE;
+                    if let Ok(p) = unsafe { OpenProcess(permisos, false, pid) } {
+                        unsafe { _ = TerminateProcess(p, 0) };
+                        cerrar(p);
+                    }
+                }
+            }
         }
     }
 }
@@ -294,7 +345,7 @@ fn etapas_de_zas(carpeta: &Path, fotos: &[PathBuf], salida: &Path) -> Result<(),
         let archivo = salida.join(format!("etapas-{}.txt", nombre(foto)));
         _ = std::fs::remove_file(&archivo);
         for _ in 0..5 {
-            for pintor in ["gdi", "d3d11"] {
+            for pintor in ["gdi", "traslucido"] {
                 let mut proceso = std::process::Command::new(&zas)
                     .args(["--pintor", pintor, "--tiempos"])
                     .arg(&archivo)

@@ -1,10 +1,11 @@
 #![windows_subsystem = "windows"]
 //! Zas: abre una foto lo antes posible y deja recorrer su carpeta.
 //!
-//! `zas [foto] [--efecto ms] [--pintor gdi|d3d11] [--tiempos archivo.txt]`
+//! `zas [foto] [--efecto ms] [--pintor gdi|traslucido|efecto] [--tiempos archivo.txt]`
 //!
 //! El primer cuadro se pinta con GDI, que no espera a la tarjeta gráfica. La GPU se prepara
-//! después y toma el control para el zoom. `--pintor d3d11` obliga a esperarla, para comparar.
+//! después y toma el control para el zoom. El efecto y el fondo traslúcido necesitan al compositor:
+//! empiezan con una gráfica provisional, por procesador. `--pintor` ignora las preferencias, para medir.
 //! `--efecto` fija la duración del efecto de apertura, o lo apaga con 0, sin mirar la preferencia.
 //! `--demora-gpu ms` simula una tarjeta gráfica lenta para arrancar; es para las pruebas.
 

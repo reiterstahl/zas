@@ -78,7 +78,7 @@ $grande.Save($foto, $codec, $calidad); $grande.Dispose(); $b.Dispose()
 Write-Host "Foto de $([Math]::Round((Get-Item $foto).Length / 1MB, 1)) MB; $env:NUMBER_OF_PROCESSORS procesadores"
 $tiempos = Join-Path $env:TEMP 'tiempos.txt'; Remove-Item $tiempos -ErrorAction SilentlyContinue; $colgadas = 0
 foreach ($i in 1..40) {
-  $pintor = if ($i % 2) { 'gdi' } else { 'd3d11' }
+  $pintor = if ($i % 2) { 'gdi' } else { 'traslucido' }
   $v = Start-Process "$raiz\dist\zas.exe" -ArgumentList "--pintor $pintor --tiempos `"$tiempos`" `"$foto`"" -PassThru
   if (-not $v.WaitForExit(8000)) { $colgadas++; $v.Kill(); $v.WaitForExit() } }
 $lineas = @(Get-Content $tiempos); $lineas | Select-Object -Last 6 | Write-Host

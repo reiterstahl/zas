@@ -1,6 +1,6 @@
 //! La ventana de Windows: crea, traduce mensajes en acciones y ofrece utilidades a `App`.
 
-use crate::app::{App, Mensaje, Opciones};
+use crate::app::{App, Mensaje, Opciones, encargar_gpu};
 use crate::idioma::{self, Idioma, textos};
 use crate::menu::{self, Accion};
 use crate::preferencias::{self, AlAbrir, Aspecto, Lugar};
@@ -108,6 +108,11 @@ pub fn ejecutar() {
         cargador.pedir(vec![foto.clone()], destino, opciones.aspecto.color);
     }
 
+    let con_gpu = opciones.foto.is_some() && opciones.necesita_compositor();
+    if con_gpu {
+        encargar_gpu(&buzon, true, Duration::ZERO);
+    }
+
     let hwnd = match crear(&pantalla, completa, lugar) {
         Ok(h) => h,
         Err(e) => {
@@ -118,7 +123,7 @@ pub fn ejecutar() {
     };
     marcar("ventana");
     VENTANA.store(hwnd.0 as isize, Ordering::SeqCst);
-    APP.set(Some(App::nueva(hwnd, buzon, cargador, opciones)));
+    APP.set(Some(App::nueva(hwnd, buzon, cargador, opciones, con_gpu)));
     con_app(App::empezar);
 
     unsafe {
@@ -140,7 +145,11 @@ fn leer_opciones(cursor: POINT) -> Opciones {
     while let Some(a) = args.next() {
         match a.to_str() {
             Some("--pintor") => {
-                o.esperar_gpu = args.next().is_some_and(|p| p == "d3d11");
+                match args.next().as_ref().and_then(|p| p.to_str()) {
+                    Some("traslucido") => o.aspecto.transparencia = 40,
+                    Some("efecto") => o.efecto = Some((apertura::DURACION, cursor)),
+                    _ => {}
+                }
                 medicion = true;
             }
             Some("--efecto") => {
@@ -153,7 +162,7 @@ fn leer_opciones(cursor: POINT) -> Opciones {
         }
     }
     if medicion {
-        return o; // como recién instalado: a pantalla completa, opaco y sin efecto
+        return o; // como recién instalado, salvo lo que se quiera medir
     }
     o.en_ventana = preferencias::abrir_en_ventana();
     o.aspecto = preferencias::aspecto();

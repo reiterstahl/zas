@@ -122,7 +122,7 @@ bienvenida() {
 mediciones() {
   timeout 60 wine medidor.exe --corridas 2; cp -r resultados /salida/
   grep -q 'no apareció' /salida/resultados/medidas.csv && echo 'FALLA: el medidor no vio la foto'
-  [ "$(grep -c ';ms\|[0-9]$' /salida/resultados/medidas.csv)" = 5 ] || echo 'FALLA: faltan medidas'
+  [ "$(grep -c ';ms\|[0-9]$' /salida/resultados/medidas.csv)" = 7 ] || echo 'FALLA: faltan medidas'
   cat /salida/resultados/etapas-*.txt; echo LISTO
 }
 

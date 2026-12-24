@@ -29,15 +29,32 @@ const PASO_ZOOM: f64 = 1.25;
 #[derive(Default)]
 pub struct Opciones {
     pub foto: Option<PathBuf>,
-    pub esperar_gpu: bool,
     /// Abrir la foto en una ventana y no a pantalla completa.
     pub en_ventana: bool,
     pub tiempos: Option<PathBuf>,
     /// Duración del efecto de apertura y punto de la pantalla del que sale la foto.
     pub efecto: Option<(Duration, POINT)>,
     pub aspecto: Aspecto,
-    /// Para las pruebas: hace de cuenta que la GPU tarda esto de más en estar lista.
+    /// Para las pruebas: hace de cuenta que la tarjeta gráfica tarda esto de más en estar lista.
     pub demora_gpu: Duration,
+}
+
+impl Opciones {
+    /// La primera foto no se puede mostrar solo con GDI.
+    pub fn necesita_compositor(&self) -> bool {
+        self.aspecto.transparencia > 0 || self.efecto.is_some()
+    }
+}
+
+/// Prepara una gráfica en otro hilo; llega como `Mensaje::Gpu`.
+pub fn encargar_gpu(buzon: &Buzon, provisional: bool, demora: Duration) {
+    let buzon = buzon.clone();
+    std::thread::spawn(move || {
+        if !provisional {
+            std::thread::sleep(demora);
+        }
+        buzon.enviar(Mensaje::Gpu(Dispositivos::crear(provisional)));
+    });
 }
 
 /// Lo que los otros hilos le cuentan a la ventana.
@@ -102,7 +119,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn nueva(hwnd: HWND, buzon: Buzon, cargador: Cargador, opciones: Opciones) -> Self {
+    /// `gpu_pedida`: ya se encargó la provisional.
+    pub fn nueva(
+        hwnd: HWND,
+        buzon: Buzon,
+        cargador: Cargador,
+        opciones: Opciones,
+        gpu_pedida: bool,
+    ) -> Self {
         let tamano = ventana::tamano(hwnd);
         Self {
             hwnd,
@@ -120,7 +144,7 @@ impl App {
             vista: Vista::nueva(tamano, (1, 1)),
             tamano,
             gpu: None,
-            gpu_pedida: false,
+            gpu_pedida,
             fallos_gpu: 0,
             sin_esperar: false,
             aviso_pendiente: false,
@@ -134,9 +158,6 @@ impl App {
 
     pub fn empezar(&mut self) {
         if let Some(foto) = self.opciones.foto.clone() {
-            if self.opciones.esperar_gpu || self.necesita_compositor() {
-                self.pedir_gpu();
-            }
             self.abrir(foto);
         } else {
             self.mostrar_ventana();
@@ -271,14 +292,20 @@ impl App {
             Mensaje::Gpu(r) => {
                 self.gpu_pedida = false;
                 let compuesta = self.necesita_compositor();
-                match r.and_then(|d| Gpu::nueva(d, self.hwnd, self.tamano, compuesta)) {
-                    Ok(g) => {
-                        if compuesta && !g.es_compuesta() && self.fondo().1 < 1.0 && self.visible {
+                let habia = self.gpu.is_some();
+                let lista = r.and_then(|d| match &mut self.gpu {
+                    Some(g) if g.es_compuesta() => g.relevar(d, self.tamano).map(|_| None),
+                    _ => Gpu::nueva(d, self.hwnd, self.tamano, compuesta).map(Some),
+                });
+                match lista {
+                    Ok(nueva) => {
+                        let nueva_opaca = nueva.as_ref().is_some_and(|g| !g.es_compuesta());
+                        if compuesta && nueva_opaca && self.fondo().1 < 1.0 && self.visible {
                             self.rotular(textos().sin_translucido.into());
                         }
-                        let anterior = self.gpu.replace(g);
+                        let _anterior = nueva.and_then(|g| self.gpu.replace(g));
                         marcar("gpu");
-                        if anterior.is_some() {
+                        if habia {
                             // Se suelta después de pintar con la nueva, para que no se note.
                             self.soltar_texturas();
                             if !self.vista.esta_ajustada() {
@@ -292,7 +319,6 @@ impl App {
                     }
                     Err(e) => {
                         ventana::registrar(&format!("sin GPU: {e}"));
-                        self.opciones.esperar_gpu = false;
                     }
                 }
                 self.avanzar(); // si se había perdido, la animación quedó esperando
@@ -344,7 +370,7 @@ impl App {
     }
 
     fn pedir_gpu(&mut self) {
-        if self.gpu.is_none() {
+        if self.gpu.as_ref().is_none_or(Gpu::es_provisional) {
             self.pedir_otra_gpu();
         }
     }
@@ -354,11 +380,7 @@ impl App {
             return;
         }
         self.gpu_pedida = true;
-        let (buzon, demora) = (self.buzon.clone(), self.opciones.demora_gpu);
-        std::thread::spawn(move || {
-            std::thread::sleep(demora);
-            buzon.enviar(Mensaje::Gpu(Dispositivos::crear()));
-        });
+        encargar_gpu(&self.buzon, false, self.opciones.demora_gpu);
     }
 
     fn leer_carpeta(&self) {
@@ -537,9 +559,6 @@ impl App {
             self.terminar_medicion();
             return;
         }
-        if self.opciones.esperar_gpu && self.gpu.is_none() {
-            return;
-        }
         if self.mostrada.is_none() && self.error.is_none() {
             return;
         }
@@ -579,7 +598,7 @@ impl App {
         let Some(archivo) = self.opciones.tiempos.take() else { return false };
         ventana::esperar_composicion();
         marcar("compuesto");
-        let pintor = if self.gpu.is_some() { "d3d11" } else { "gdi" };
+        let pintor = if self.gpu.is_some() { "compositor" } else { "gdi" };
         _ = anotar(&archivo, pintor, self.mostrada.as_ref().map(|m| m.foto.etapas));
         ventana::terminar();
         true

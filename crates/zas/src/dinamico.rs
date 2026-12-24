@@ -1,6 +1,7 @@
 //! Funciones de Windows que se cargan recién al usarlas, para no demorar la primera foto.
 
 use crate::gdi;
+use crate::idioma::textos;
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
@@ -149,9 +150,11 @@ pub fn elegir_color(hwnd: HWND, actual: [u8; 3]) -> Option<[u8; 3]> {
 pub fn elegir_archivo(hwnd: HWND) -> Option<PathBuf> {
     type F = unsafe extern "system" fn(*mut OPENFILENAMEW) -> BOOL;
     let patrones: Vec<String> = zas_nucleo::EXTENSIONES.iter().map(|e| format!("*.{e}")).collect();
-    let filtro: Vec<u16> = format!("Imágenes\0{}\0Todos los archivos\0*.*\0\0", patrones.join(";"))
-        .encode_utf16()
-        .collect();
+    let t = textos();
+    let filtro: Vec<u16> =
+        format!("{}\0{}\0{}\0*.*\0\0", t.filtro_imagenes, patrones.join(";"), t.filtro_todos)
+            .encode_utf16()
+            .collect();
     let mut ruta = vec![0u16; 32 * 1024];
     let mut o = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,

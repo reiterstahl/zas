@@ -1,6 +1,7 @@
 //! Estado del visor: qué foto se ve, cómo, y qué falta cargar.
 
 use crate::gpu::{Dispositivos, Escena, Gpu, Textura};
+use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
 use crate::preferencias::{self, Aspecto};
 use crate::tiempos::{anotar, marcar};
 use crate::ventana::{self, Buzon};
@@ -10,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, pose};
-use zas_nucleo::{Cargador, Foto, Galeria, Vista, abrir_completa, encajar};
+use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Vista, abrir_completa, encajar};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 pub const PACIENCIA: Duration = Duration::from_millis(150);
@@ -39,7 +40,9 @@ pub enum Mensaje {
     FotoLista,
     Carpeta(Galeria),
     Gpu(windows::core::Result<Dispositivos>),
-    Completa(PathBuf, Result<Foto, String>),
+    Completa(PathBuf, Result<Foto, zas_nucleo::Error>),
+    /// La animación tiene un cuadro para mostrar.
+    Cuadro,
 }
 
 struct Mostrada {
@@ -69,7 +72,10 @@ pub struct App {
     /// Sentido en el que se viene avanzando: 1 o -1.
     hacia: isize,
     mostrada: Option<Mostrada>,
-    error: Option<String>,
+    /// La que se está reproduciendo, y de qué archivo es.
+    animacion: Option<(PathBuf, Animacion)>,
+    /// El texto y su motivo.
+    error: Option<(String, zas_nucleo::Error)>,
     esperando: Option<Instant>,
     vista: Vista,
     tamano: (usize, usize),
@@ -101,6 +107,7 @@ impl App {
             carpeta_leida: false,
             hacia: 1,
             mostrada: None,
+            animacion: None,
             error: None,
             esperando: None,
             vista: Vista::nueva(tamano, (1, 1)),
@@ -163,7 +170,7 @@ impl App {
     pub fn cambiar_aspecto(&mut self, nuevo: Aspecto) {
         let antes = std::mem::replace(&mut self.opciones.aspecto, nuevo);
         if !preferencias::guardar_aspecto(&nuevo) {
-            self.rotular("No se pudo guardar la preferencia".into());
+            self.rotular(textos().sin_guardar.into());
         }
         if self.gpu.as_ref().is_some_and(|g| !g.es_compuesta()) && self.necesita_compositor() {
             self.gpu = None; // se rehace por el compositor
@@ -175,6 +182,7 @@ impl App {
             if let Some(m) = &mut self.mostrada {
                 m.completa = Completa::No;
             }
+            self.animacion = None;
             self.pedir();
             if !self.vista.esta_ajustada() {
                 self.pedir_completa();
@@ -224,7 +232,7 @@ impl App {
                 self.error = None;
             }
             Err(e) => {
-                self.error = Some(format!("No se pudo abrir {}: {e}", nombre(ruta)));
+                self.error = Some((no_se_pudo_abrir(ruta, &e), e));
                 self.mostrada = None;
                 ventana::titular(self.hwnd, ruta);
             }
@@ -259,7 +267,7 @@ impl App {
                 match r.and_then(|d| Gpu::nueva(d, self.hwnd, self.tamano, compuesta)) {
                     Ok(g) => {
                         if compuesta && !g.es_compuesta() && self.fondo().1 < 1.0 && self.visible {
-                            self.rotular("Esta PC no admite el fondo traslúcido".into());
+                            self.rotular(textos().sin_translucido.into());
                         }
                         self.gpu = Some(g);
                         marcar("gpu");
@@ -272,6 +280,7 @@ impl App {
                         self.opciones.esperar_gpu = false;
                     }
                 }
+                self.avanzar(); // si se había perdido, la animación quedó esperando
                 self.presentar();
             }
             Mensaje::Completa(ruta, r) => {
@@ -282,6 +291,39 @@ impl App {
                     self.pintar();
                 }
             }
+            Mensaje::Cuadro => self.avanzar(),
+        }
+    }
+
+    /// Arranca o suelta la animación, según la foto que se ve.
+    fn animar(&mut self) {
+        let ruta = self.mostrada.as_ref().filter(|m| m.foto.animada).map(|m| &m.ruta);
+        if self.animacion.as_ref().map(|a| &a.0) == ruta {
+            return;
+        }
+        self.animacion = ruta.cloned().map(|ruta| {
+            let buzon = self.buzon.clone();
+            let avisar = move || buzon.enviar(Mensaje::Cuadro);
+            (ruta.clone(), Animacion::nueva(ruta, self.opciones.aspecto.color, avisar))
+        });
+    }
+
+    /// Pone el cuadro que toca. Minimizada no lo toma, y así la animación queda en pausa.
+    fn avanzar(&mut self) {
+        if ventana::tamano(self.hwnd).0 == 0 {
+            return;
+        }
+        let (Some((ruta, a)), Some(m), Some(gpu)) =
+            (&self.animacion, &mut self.mostrada, &self.gpu)
+        else {
+            return;
+        };
+        // El aviso pudo ser de una animación anterior, que ya no está.
+        if m.ruta == *ruta
+            && let Some(t) = a.tomar().and_then(|mapa| gpu.subir(&mapa).ok())
+        {
+            m.completa = Completa::Lista(t);
+            self.pintar();
         }
     }
 
@@ -303,7 +345,8 @@ impl App {
     fn pedir_completa(&mut self) {
         let (Some(m), Some(gpu)) = (&mut self.mostrada, &self.gpu) else { return };
         let entera = (m.foto.mapa.ancho, m.foto.mapa.alto) == m.foto.original;
-        if entera || !matches!(m.completa, Completa::No) {
+        // Los cuadros de una animación ya vienen a escala real.
+        if entera || m.foto.animada || !matches!(m.completa, Completa::No) {
             return;
         }
         m.completa = Completa::Pedida(Instant::now());
@@ -373,7 +416,7 @@ impl App {
         if !self.vista.esta_ajustada() {
             self.pedir_completa();
         }
-        self.rotular(format!("{:.0} %", self.vista.escala() * 100.0));
+        self.rotular(porcentaje(self.vista.escala()));
         self.pintar();
     }
 
@@ -405,6 +448,7 @@ impl App {
         if nuevo.0 == 0 || nuevo.1 == 0 {
             return; // minimizada
         }
+        self.avanzar(); // por si una animación quedó en pausa
         if nuevo != self.tamano {
             self.tamano = nuevo;
             self.vista.cambiar_ventana(nuevo);
@@ -439,7 +483,9 @@ impl App {
 
     fn presentar(&mut self) {
         if self.visible {
-            return self.pintar();
+            self.pintar();
+            self.terminar_medicion();
+            return;
         }
         if self.opciones.esperar_gpu && self.gpu.is_none() {
             return;
@@ -465,14 +511,25 @@ impl App {
             self.mostrar_ventana();
         }
         marcar("pintado");
-        if let Some(archivo) = &self.opciones.tiempos {
-            ventana::esperar_composicion();
-            marcar("compuesto");
-            let pintor = if self.gpu.is_some() { "d3d11" } else { "gdi" };
-            _ = anotar(archivo, pintor, self.mostrada.as_ref().map(|m| m.foto.etapas));
-            return ventana::terminar();
+        if !self.terminar_medicion() {
+            self.preparar_lo_demas();
         }
-        self.preparar_lo_demas();
+    }
+
+    /// Con `--tiempos`, anota y cierra apenas se ve la foto. También si tardó tanto que la ventana
+    /// se mostró antes que ella.
+    fn terminar_medicion(&mut self) -> bool {
+        if self.mostrada.is_none() && self.error.is_none() {
+            return false;
+        }
+        // Una sola vez: hasta que se cierre pueden llegar más avisos.
+        let Some(archivo) = self.opciones.tiempos.take() else { return false };
+        ventana::esperar_composicion();
+        marcar("compuesto");
+        let pintor = if self.gpu.is_some() { "d3d11" } else { "gdi" };
+        _ = anotar(&archivo, pintor, self.mostrada.as_ref().map(|m| m.foto.etapas));
+        ventana::terminar();
+        true
     }
 
     fn vuelo(&self, dura: Duration, desde: POINT) -> apertura::Vuelo {
@@ -504,12 +561,24 @@ impl App {
         Some(a)
     }
 
+    /// Rehace lo que está escrito en pantalla.
+    pub fn cambiar_idioma(&mut self, guardado: bool) {
+        if let (Some((_, e)), Some(g)) = (&self.error, &self.galeria) {
+            self.error = Some((no_se_pudo_abrir(g.actual(), e), e.clone()));
+        }
+        self.rotulo = None;
+        if !guardado {
+            self.rotular(textos().sin_guardar.into());
+        }
+        self.pintar();
+    }
+
     pub fn alternar_efecto(&mut self) {
         let si = !preferencias::efecto();
         self.rotular(match (preferencias::guardar_efecto(si), si) {
-            (true, true) => "Efecto de apertura: activado".into(),
-            (true, false) => "Efecto de apertura: desactivado".into(),
-            (false, _) => "No se pudo guardar la preferencia".into(),
+            (true, true) => textos().efecto_si.into(),
+            (true, false) => textos().efecto_no.into(),
+            (false, _) => textos().sin_guardar.into(),
         });
         self.pintar();
     }
@@ -527,7 +596,7 @@ impl App {
         self.cargador.adelantar_vecinas();
         dinamico::aceptar_arrastre(self.hwnd);
         if self.galeria.is_some() && preferencias::estrenar() {
-            self.rotular_por("Clic derecho: ventana, fondo y más opciones".into(), DURACION_AVISO);
+            self.rotular_por(textos().aviso_menu.into(), DURACION_AVISO);
         }
     }
 
@@ -546,6 +615,9 @@ impl App {
             self.transparente = compuesta;
             self.por_vaciar = true;
             ventana::transparentar(self.hwnd, compuesta);
+        }
+        if self.gpu.is_some() {
+            self.animar();
         }
         let fondo = self.fondo();
         let Some(gpu) = &mut self.gpu else {
@@ -572,7 +644,11 @@ impl App {
                 // Píxel por píxel, en el mismo lugar donde la dejó GDI.
                 let x = (self.tamano.0 - w) / 2;
                 let y = (self.tamano.1 - h) / 2;
-                m.textura.as_ref().map(|t| (t, (x as f64, y as f64, w as f64, h as f64)))
+                let textura = match &m.completa {
+                    Completa::Lista(t) if m.foto.animada => Some(t),
+                    _ => m.textura.as_ref(),
+                };
+                textura.map(|t| (t, (x as f64, y as f64, w as f64, h as f64)))
             } else {
                 let textura = match &m.completa {
                     Completa::Lista(t) => Some(t),
@@ -603,9 +679,9 @@ impl App {
             foto,
             logo: en_bienvenida.then_some(animada.unwrap_or(Pose::QUIETA)),
             mensaje: if en_bienvenida {
-                Some("Soltá una imagen acá, o hacé clic para elegirla")
+                Some(textos().invitacion)
             } else {
-                self.error.as_deref()
+                self.error.as_ref().map(|e| &*e.0)
             },
             rotulo: self.rotulo.as_ref().filter(|r| Instant::now() < r.1).map(|r| &*r.0),
             cargando,

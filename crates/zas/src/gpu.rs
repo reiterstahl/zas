@@ -350,7 +350,7 @@ impl Gpu {
         Ok(())
     }
 
-    /// Texto centrado, en una sola línea y recortado con «…» si no entra.
+    /// Texto centrado, sin partir los renglones: el que no entra se recorta con «…».
     unsafe fn componer_texto(&self, s: &str, cuerpo: f32, ancho: f32) -> Result<IDWriteTextLayout> {
         unsafe {
             let formato = self.texto.CreateTextFormat(
@@ -372,7 +372,7 @@ impl Gpu {
                 _ = formato.SetTrimming(&recorte, &puntos);
             }
             let utf16: Vec<u16> = s.encode_utf16().collect();
-            self.texto.CreateTextLayout(&utf16, &formato, ancho, cuerpo * 2.0)
+            self.texto.CreateTextLayout(&utf16, &formato, ancho, cuerpo * 6.0)
         }
     }
 

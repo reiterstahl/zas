@@ -20,9 +20,13 @@ mod gdi;
 #[cfg(windows)]
 mod gpu;
 #[cfg(windows)]
+mod idioma;
+#[cfg(windows)]
 mod menu;
 #[cfg(windows)]
 mod preferencias;
+#[cfg(windows)]
+mod sistema;
 #[cfg(windows)]
 mod tiempos;
 #[cfg(windows)]
@@ -30,6 +34,7 @@ mod ventana;
 
 #[cfg(windows)]
 fn main() {
+    zas_nucleo::usar_sistema(sistema::abrir);
     ventana::ejecutar();
 }
 

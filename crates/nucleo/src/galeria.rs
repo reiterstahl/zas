@@ -1,7 +1,8 @@
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
-pub const EXTENSIONES: [&str; 8] = ["jpg", "jpeg", "jpe", "jfif", "png", "webp", "gif", "bmp"];
+pub const EXTENSIONES: [&str; 12] =
+    ["jpg", "jpeg", "jpe", "jfif", "png", "webp", "gif", "bmp", "heic", "heif", "hif", "avif"];
 
 /// Las imágenes de una carpeta, en el orden en que las muestra el Explorador por nombre.
 pub struct Galeria {

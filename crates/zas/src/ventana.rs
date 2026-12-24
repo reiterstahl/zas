@@ -1,6 +1,7 @@
 //! La ventana de Windows: crea, traduce mensajes en acciones y ofrece utilidades a `App`.
 
 use crate::app::{App, Mensaje, Opciones};
+use crate::idioma::{self, Idioma, textos};
 use crate::menu::{self, Accion};
 use crate::preferencias::{self, AlAbrir, Aspecto, Lugar};
 use crate::tiempos::marcar;
@@ -94,7 +95,7 @@ pub fn ejecutar() {
     let hwnd = match crear(&pantalla, completa, lugar) {
         Ok(h) => h,
         Err(e) => {
-            let texto = HSTRING::from(format!("Zas no pudo abrir su ventana.\n\n{e}"));
+            let texto = HSTRING::from(format!("{}\n\n{e}", textos().sin_ventana));
             unsafe { MessageBoxW(None, &texto, w!("Zas"), MB_OK | MB_ICONERROR) };
             return;
         }
@@ -612,6 +613,12 @@ fn llevar_ventana(hwnd: HWND, antes: (i32, i32), ahora: (i32, i32), botones: WPA
     }
 }
 
+fn cambiar_idioma(i: Idioma) {
+    let guardado = preferencias::guardar_idioma(i);
+    idioma::aplicar(i);
+    con_app(|a| a.cambiar_idioma(guardado));
+}
+
 /// `punto` está en coordenadas de pantalla, o es (-1, -1) si se pidió con el teclado.
 fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
     let r = interior(hwnd);
@@ -627,6 +634,7 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         efecto: preferencias::efecto(),
         aspecto,
         al_abrir: preferencias::al_abrir(),
+        idioma: preferencias::idioma(),
     };
     let cambiar = |nuevo: Aspecto| con_app(|a| a.cambiar_aspecto(nuevo));
     match menu::elegir(hwnd, p, &estado) {
@@ -644,16 +652,17 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         }
         Some(Accion::AlAbrir(m)) => {
             let texto = match m {
-                _ if !preferencias::guardar_al_abrir(m) => "No se pudo guardar la preferencia",
-                AlAbrir::Ultima => "Las fotos se abrirán como la última vez",
-                AlAbrir::Completa => "Las fotos se abrirán a pantalla completa",
-                AlAbrir::Ventana => "Las fotos se abrirán en ventana",
+                _ if !preferencias::guardar_al_abrir(m) => textos().sin_guardar,
+                AlAbrir::Ultima => textos().abriran_como_ultima,
+                AlAbrir::Completa => textos().abriran_completas,
+                AlAbrir::Ventana => textos().abriran_en_ventana,
             };
             con_app(|a| {
                 a.rotular(texto.into());
                 a.pintar();
             });
         }
+        Some(Accion::Idioma(i)) => cambiar_idioma(i),
         Some(Accion::Cerrar) => destruir(hwnd),
         None => {}
     }

@@ -1,4 +1,5 @@
-use crate::{Mapa, encajar};
+use crate::color::Perfil;
+use crate::{Error, Mapa, encajar, paralelo};
 use turbojpeg::{Colorspace, Decompressor, Image, PixelFormat, ScalingFactor};
 
 /// Tope de píxeles que se aceptan decodificar, para que un archivo malicioso no agote la memoria.
@@ -25,16 +26,19 @@ impl Factores {
     }
 }
 
-/// Decodifica al menor tamaño que todavía cubre `max`. Devuelve también el tamaño original.
+/// Decodifica al menor tamaño que todavía cubre `max`, con hasta `hilos` núcleos. Devuelve también
+/// el tamaño original. El perfil solo se usa acá si es de cuatro tintas.
 pub fn decodificar(
     jpeg: &[u8],
     max: (usize, usize),
     factores: Factores,
-) -> Result<(Mapa, (usize, usize)), String> {
-    let mut d = Decompressor::new().map_err(|e| e.to_string())?;
+    hilos: usize,
+    icc: Option<&[u8]>,
+) -> Result<(Mapa, (usize, usize)), Error> {
+    let mut d = Decompressor::new().map_err(|_| Error::Danada)?;
     // Una foto cortada o con daños leves se muestra hasta donde se pueda.
     d.set_accept_warnings(true);
-    let cabecera = d.read_header(jpeg).map_err(|e| e.to_string())?;
+    let cabecera = d.read_header(jpeg).map_err(|_| Error::Danada)?;
     let original = (cabecera.width, cabecera.height);
     let final_ = encajar(original.0, original.1, max.0, max.1);
 
@@ -46,13 +50,16 @@ pub fn decodificar(
         .unwrap_or(ScalingFactor::ONE);
     // El modo sin pérdida de JPEG no admite reducción.
     let factor = if cabecera.is_lossless { ScalingFactor::ONE } else { factor };
-    d.set_scaling_factor(factor).map_err(|e| e.to_string())?;
+    d.set_scaling_factor(factor).map_err(|_| Error::Danada)?;
 
     let (ancho, alto) = (factor.scale(original.0), factor.scale(original.1));
     if ancho.saturating_mul(alto) > MAX_PIXELES {
-        return Err(format!("la imagen es demasiado grande ({}×{})", original.0, original.1));
+        return Err(Error::MuyGrande(original.0, original.1));
     }
     let cmyk = matches!(cabecera.colorspace, Colorspace::CMYK | Colorspace::YCCK);
+    if !cmyk && let Some(mapa) = paralelo::decodificar(jpeg, factor, hilos) {
+        return Ok((mapa, original));
+    }
     let mut bgrx = vec![0u8; ancho * alto * 4];
     d.decompress(
         jpeg,
@@ -64,9 +71,15 @@ pub fn decodificar(
             format: if cmyk { PixelFormat::CMYK } else { PixelFormat::BGRX },
         },
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|_| Error::Danada)?;
     if cmyk {
         // Los CMYK de Adobe guardan los valores invertidos: 255 es sin tinta.
+        if let Some(p) = icc.and_then(Perfil::leer).filter(Perfil::es_de_tintas) {
+            bgrx.iter_mut().for_each(|b| *b = 255 - *b);
+            let mut mapa = Mapa { ancho, alto, bgrx };
+            p.aplicar(&mut mapa);
+            return Ok((mapa, original));
+        }
         for p in bgrx.as_chunks_mut::<4>().0 {
             let [c, m, y, k] = p.map(u32::from);
             *p = [(y * k / 255) as u8, (m * k / 255) as u8, (c * k / 255) as u8, 255];

@@ -1,0 +1,86 @@
+﻿# Prueba los formatos que decodifica Windows (HEIC y AVIF), los perfiles de color y las animaciones.
+# Pensado para GitHub Actions. Con -Falta heic se espera el aviso de que falta ese códec.
+param([string]$Falta = '')
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class V {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+'@
+[void][V]::SetProcessDPIAware()
+# En una máquina recién creada, Windows 11 muestra encima su configuración inicial y el menú Inicio.
+Get-Process WWAHost, UserOOBEBroker, CloudExperienceHost*, StartMenuExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+$raiz = Split-Path $PSScriptRoot; $cap = Join-Path $raiz 'capturas'; New-Item -ItemType Directory -Force $cap | Out-Null
+$P = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $mx = [int]($P.Width / 2); $my = [int]($P.Height / 2)
+$script:fallas = 0
+function Exige($cond, $t) { if ($cond) { Write-Host "ok: $t" } else { Write-Host "FALLA: $t"; $script:fallas++ } }
+function Captura($x, $y, $w, $h) {
+  $b = New-Object Drawing.Bitmap $w, $h; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($x, $y, 0, 0, $b.Size); $g.Dispose(); $b }
+function Punto($x, $y) { $b = Captura $x $y 1 1; $c = $b.GetPixel(0, 0); $b.Dispose(); $c }
+# Los códecs de video redondean: un poco de tolerancia no oculta un color mal convertido.
+function Cerca($c, $r, $g, $b, $tol) {
+  [Math]::Abs($c.R - $r) -le $tol -and [Math]::Abs($c.G - $g) -le $tol -and [Math]::Abs($c.B - $b) -le $tol }
+# Las máquinas de GitHub abren ventanas por su cuenta: se apartan antes de cada foto.
+$escritorio = New-Object -ComObject Shell.Application
+function Abre($archivo) {
+  $escritorio.MinimizeAll(); Start-Sleep -Milliseconds 400
+  $script:visor = Start-Process "$raiz\dist\zas.exe" -ArgumentList "`"$raiz\tools\muestras\$archivo`"" -PassThru
+  foreach ($i in 1..200) { if ([V]::FindWindow('Zas', "$archivo - Zas") -ne 0) { break }; Start-Sleep -Milliseconds 50 }
+  Start-Sleep -Milliseconds 2500; $b = Captura 0 0 $P.Width $P.Height; $b.Save("$cap\$archivo.png"); $b.Dispose() }
+function Cierra { if (-not $script:visor.HasExited) { $script:visor.Kill(); $script:visor.WaitForExit() }; Start-Sleep -Milliseconds 300 }
+
+if (-not (Test-Path HKCU:\Software\Zas)) { New-Item HKCU:\Software\Zas | Out-Null }
+Set-ItemProperty HKCU:\Software\Zas Presentado 1 -Type DWord
+Start-Sleep 15; Get-Process StartMenuExperienceHost, SearchHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Write-Host "Pantalla $($P.Width)x$($P.Height); $([Environment]::OSVersion.Version); $env:PROCESSOR_ARCHITECTURE"
+# Con el escritorio de 1024x768, la muestra girada (600x900) se ve reducida.
+$esc = [Math]::Min(1, $P.Height / 900)
+foreach ($ext in 'heic', 'avif', 'jpg') {
+  if ($ext -ne 'jpg') {
+    Abre "girada.$ext"
+    if ($ext -eq $Falta) {
+      # Dos renglones: el segundo dice qué instalar.
+      $b = Captura ($mx - 200) ($my - 40) 400 80; $filas = @(0..79 | Where-Object { $f = $_; (0..399 | Where-Object { $b.GetPixel($_, $f).R -gt 150 }).Count -gt 0 }); $b.Dispose()
+      $renglones = 1 + @(1..($filas.Count - 1) | Where-Object { $filas[$_] -gt $filas[$_ - 1] + 3 }).Count
+      Exige ($filas.Count -gt 10 -and $renglones -eq 2) "$ext sin códec: avisa en $renglones renglones"
+      Cierra; continue
+    }
+    $dx = [int](150 * $esc); $dy = [int](225 * $esc)
+    $e = @((Punto ($mx - $dx) ($my - $dy)), (Punto ($mx + $dx) ($my - $dy)), (Punto ($mx - $dx) ($my + $dy)), (Punto ($mx + $dx) ($my + $dy)))
+    Exige ((Cerca $e[0] 255 0 0 12) -and (Cerca $e[1] 0 255 0 12) -and (Cerca $e[2] 0 0 255 12) -and (Cerca $e[3] 255 255 255 10)) "$ext derecha: $e"
+    Cierra
+  }
+  if ($ext -ne $Falta) { Abre "p3.$ext"; $c = Punto $mx $my; Exige (Cerca $c 209 147 91 5) "$ext con perfil Display P3: $c"; Cierra }
+}
+foreach ($f in 'mueve.gif', 'mueve.webp') {
+  Abre $f; $vistos = @(); $reloj = [Diagnostics.Stopwatch]::StartNew(); $cambios = @()
+  while ($reloj.ElapsedMilliseconds -lt 4200) {
+    $c = Punto $mx $my; $n = "$($c.R),$($c.G),$($c.B)"
+    if ($vistos.Count -eq 0 -or $vistos[-1] -ne $n) { $vistos += $n; $cambios += $reloj.ElapsedMilliseconds } }
+  $solo = ($vistos | Sort-Object -Unique) -join ' '
+  # Cada cuadro dura 400 ms: en 4,2 s caben unos 10 cambios.
+  Exige ($solo -eq '0,255,0 255,0,0' -and $cambios.Count -ge 9 -and $cambios.Count -le 13) "$f se mueve a su ritmo: $($cambios.Count) cambios, colores $solo"
+  Cierra
+}
+# --- Muchas aperturas seguidas de una foto de 24 MP: ninguna se puede colgar
+$b = New-Object Drawing.Bitmap 1500, 1000; $azar = New-Object Random 7
+foreach ($i in 1..6000) {
+  $g = [Drawing.Graphics]::FromImage($b); $t = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb($azar.Next(256), $azar.Next(256), $azar.Next(256)))
+  $g.FillEllipse($t, $azar.Next(1500), $azar.Next(1000), 3 + $azar.Next(40), 3 + $azar.Next(40)); $g.Dispose(); $t.Dispose() }
+$grande = New-Object Drawing.Bitmap $b, 6000, 4000; $foto = Join-Path $env:TEMP 'grande.jpg'
+$codec = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+$calidad = New-Object Drawing.Imaging.EncoderParameters 1
+$calidad.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), 97L
+$grande.Save($foto, $codec, $calidad); $grande.Dispose(); $b.Dispose()
+Write-Host "Foto de $([Math]::Round((Get-Item $foto).Length / 1MB, 1)) MB; $env:NUMBER_OF_PROCESSORS procesadores"
+$tiempos = Join-Path $env:TEMP 'tiempos.txt'; Remove-Item $tiempos -ErrorAction SilentlyContinue; $colgadas = 0
+foreach ($i in 1..40) {
+  $pintor = if ($i % 2) { 'gdi' } else { 'd3d11' }
+  $v = Start-Process "$raiz\dist\zas.exe" -ArgumentList "--pintor $pintor --tiempos `"$tiempos`" `"$foto`"" -PassThru
+  if (-not $v.WaitForExit(8000)) { $colgadas++; $v.Kill(); $v.WaitForExit() } }
+$lineas = @(Get-Content $tiempos); $lineas | Select-Object -Last 6 | Write-Host
+Exige ($colgadas -eq 0 -and $lineas.Count -eq 40) "40 aperturas seguidas: $colgadas colgadas, $($lineas.Count) completas"
+Write-Host "Fallas: $script:fallas"; exit [Math]::Min($script:fallas, 1)

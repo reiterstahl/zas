@@ -1,5 +1,6 @@
 //! Menú del clic derecho: lo poco que se puede elegir en Zas, sin ventana de opciones.
 
+use crate::idioma::{Idioma, textos};
 use crate::preferencias::{AlAbrir, Aspecto};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -15,6 +16,7 @@ pub enum Accion {
     Color([u8; 3]),
     OtroColor,
     AlAbrir(AlAbrir),
+    Idioma(Idioma),
     Cerrar,
 }
 
@@ -24,22 +26,13 @@ pub struct Estado {
     pub efecto: bool,
     pub aspecto: Aspecto,
     pub al_abrir: AlAbrir,
+    pub idioma: Idioma,
 }
 
-const TRANSPARENCIAS: [(&str, u8); 5] = [
-    ("Ninguna", 0),
-    ("Poca (20 %)", 20),
-    ("Media (40 %)", 40),
-    ("Mucha (60 %)", 60),
-    ("Máxima (80 %)", 80),
-];
-const COLORES: [(&str, [u8; 3]); 4] =
-    [("Tinta de Zas", TINTA), ("Negro", [0; 3]), ("Gris", [0x80; 3]), ("Blanco", [0xFF; 3])];
-const MODOS: [(&str, AlAbrir); 3] = [
-    ("Como la última vez", AlAbrir::Ultima),
-    ("Siempre a pantalla completa", AlAbrir::Completa),
-    ("Siempre en ventana", AlAbrir::Ventana),
-];
+// En el mismo orden que sus nombres en `Textos`.
+const TRANSPARENCIAS: [u8; 5] = [0, 20, 40, 60, 80];
+const COLORES: [[u8; 3]; 4] = [TINTA, [0; 3], [0x80; 3], [0xFF; 3]];
+const MODOS: [AlAbrir; 3] = [AlAbrir::Ultima, AlAbrir::Completa, AlAbrir::Ventana];
 
 /// Atiende mensajes hasta que se elige algo, así que debe llamarse con `App` libre.
 pub fn elegir(hwnd: HWND, donde: POINT, e: &Estado) -> Option<Accion> {
@@ -69,25 +62,36 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     };
     let separar = || unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, w!("")) };
 
-    let modo = if e.completa { "Ver en ventana\tF" } else { "Ver a pantalla completa\tF" };
+    let t = textos();
+    let modo = if e.completa { t.ver_en_ventana } else { t.ver_completa };
     renglon(menu, modo, false, Accion::AlternarVentana)?;
-    renglon(menu, "Abrir otra imagen…\tCtrl+O", false, Accion::AbrirOtra)?;
+    renglon(menu, t.abrir_otra, false, Accion::AbrirOtra)?;
     separar()?;
-    let s = submenu("Transparencia del fondo")?;
-    for (texto, t) in TRANSPARENCIAS {
-        renglon(s, texto, e.aspecto.transparencia == t, Accion::Transparencia(t))?;
+    let s = submenu(t.transparencia)?;
+    for (texto, n) in t.transparencias.into_iter().zip(TRANSPARENCIAS) {
+        renglon(s, texto, e.aspecto.transparencia == n, Accion::Transparencia(n))?;
     }
-    let s = submenu("Color del fondo")?;
-    for (texto, c) in COLORES {
+    let s = submenu(t.color)?;
+    for (texto, c) in t.colores.into_iter().zip(COLORES) {
         renglon(s, texto, e.aspecto.color == c, Accion::Color(c))?;
     }
-    let propio = COLORES.iter().all(|c| c.1 != e.aspecto.color);
-    renglon(s, "Otro color…", propio, Accion::OtroColor)?;
-    let s = submenu("Al abrir una foto")?;
-    for (texto, m) in MODOS {
+    let propio = !COLORES.contains(&e.aspecto.color);
+    renglon(s, t.otro_color, propio, Accion::OtroColor)?;
+    let s = submenu(t.al_abrir)?;
+    for (texto, m) in t.modos.into_iter().zip(MODOS) {
         renglon(s, texto, e.al_abrir == m, Accion::AlAbrir(m))?;
     }
-    renglon(menu, "Efecto de apertura\tE", e.efecto, Accion::AlternarEfecto)?;
+    renglon(menu, t.efecto, e.efecto, Accion::AlternarEfecto)?;
+    let s = submenu(t.idioma)?;
+    // Cada idioma con su propio nombre: así lo encuentra quien no entiende el actual.
+    let idiomas = [
+        (t.idioma_automatico, Idioma::Automatico),
+        ("Español", Idioma::Espanol),
+        ("English", Idioma::Ingles),
+    ];
+    for (texto, i) in idiomas {
+        renglon(s, texto, e.idioma == i, Accion::Idioma(i))?;
+    }
     separar()?;
-    renglon(menu, "Cerrar\tEsc", false, Accion::Cerrar)
+    renglon(menu, t.cerrar, false, Accion::Cerrar)
 }

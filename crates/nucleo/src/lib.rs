@@ -1,17 +1,21 @@
 //! Núcleo de Zas: todo lo que no depende del sistema operativo.
 
+mod animacion;
 mod cargador;
+mod color;
 mod escalar;
 mod foto;
 mod galeria;
 mod jpeg;
 pub mod marca;
 mod orientacion;
+mod paralelo;
 mod vista;
 
+pub use animacion::Animacion;
 pub use cargador::{Cargador, Resultado};
 pub use escalar::{estirar, reducir};
-pub use foto::{Etapas, Foto, abrir, abrir_completa};
+pub use foto::{Error, Etapas, Formato, Foto, abrir, abrir_completa, nucleos, usar_sistema};
 pub use galeria::{EXTENSIONES, Galeria};
 pub use jpeg::Factores;
 pub use orientacion::Orientacion;

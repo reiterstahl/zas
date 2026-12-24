@@ -1,4 +1,4 @@
-﻿ZAS - versión portable
+﻿ZAS - versión portable (English below)
 
 Arrastrá una imagen sobre zas.exe, o abrilo y elegí una.
 Para usarlo como visor predeterminado conviene el instalador.
@@ -7,7 +7,7 @@ Para usarlo como visor predeterminado conviene el instalador.
   Rueda, + y -       zoom
   Doble clic         tamaño real / ajustar
   Arrastrar          moverse con zoom, o mover la ventana
-  Clic derecho       opciones: fondo, transparencia, ventana
+  Clic derecho       opciones: fondo, transparencia, ventana, idioma
   F o F11            pantalla completa / ventana
   E                  efecto de apertura sí / no
   Ctrl+O             abrir otra
@@ -20,3 +20,25 @@ PARA MEDIR (opcional)
 
 Para sumar un visor portable, desde una terminal en esta carpeta:
   medidor.exe --visor "QuickView=C:\ruta\QuickView.exe"
+
+--------------------------------------------------------------------
+
+ZAS - portable version
+
+Drop an image on zas.exe, or open it and choose one.
+To use it as your default viewer, the installer is a better choice.
+
+  Arrow keys         next / previous
+  Wheel, + and -     zoom
+  Double-click       actual size / fit
+  Drag               move around when zoomed, or move the window
+  Right-click        options: background, transparency, window, language
+  F or F11           full screen / window
+  E                  opening effect on / off
+  Ctrl+O             open another
+  Esc                close
+
+TO MEASURE (optional; the tool speaks Spanish)
+1. Close any image viewers you have open.
+2. Double-click medidor.exe and don't touch anything until it finishes.
+3. The numbers are saved in the "resultados" folder.

@@ -34,28 +34,40 @@ Es una meta, no una afirmación. Lo vamos a decir recién cuando lo demuestre un
 
 - **Galería:** recorré la carpeta con las flechas. Las fotos vecinas se cargan por adelantado.
 - **Zoom:** rueda hacia el cursor, arrastrar para moverse y doble clic para el tamaño real.
-- **Formatos:** JPEG, PNG, WebP, BMP y GIF (primer cuadro).
+- **Formatos:** JPEG, PNG, WebP, GIF, BMP, HEIC y AVIF. Los GIF, WebP y PNG animados se mueven.
+- **Colores fieles:** los perfiles de color incluidos en la foto, como el Display P3 de los iPhone, se convierten a sRGB.
 - **Fotos de celular siempre derechas**, gracias a la orientación EXIF.
 - **Pantalla completa o ventana:** la ventana se mueve arrastrándola desde cualquier parte de la foto. Zas recuerda el último modo, lugar y tamaño.
 - **El fondo a tu gusto:** elegí el color y cuánto se deja ver el escritorio.
 - **Efecto de apertura (opcional):** la foto crece desde donde hiciste doble clic, animada por Windows a la frecuencia de tu monitor.
-- **Liviano:** un programa de 2 MB con un instalador de menos de 1 MB.
+- **Liviano:** un programa de unos 2 MB con un instalador de 1 MB.
 
 ![Zas mostrando una foto a pantalla completa, con su nombre y posición en la carpeta](docs/img/galeria.jpg)
 
 ## Estado
 
-Versión 0.3.0, en desarrollo activo. Funciona y se está probando en Windows. Por ahora la interfaz del visor está en español; el instalador sigue el idioma de Windows (español o inglés).
+**Beta:** versión 0.4.0. Ya sirve para usarlo todos los días y cada versión publicada se prueba en un Windows real, pero puede tener detalles por pulir. Si encontrás alguno, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
+
+El visor y el instalador siguen el idioma de Windows: español, o inglés para cualquier otro. También se elige desde el menú.
 
 ## Instalar
 
 Necesita Windows 10 o posterior, de 64 bits.
 
-1. Ejecutá `Instalar-Zas-0.3.0.exe`. Se instala solo para tu usuario y no pide permisos de administrador.
+1. Descargá `Instalar-Zas-0.4.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
-Todavía no hay descargas públicas; por ahora el instalador se [compila desde el código](#compilar). No tiene firma digital, así que SmartScreen puede mostrar una advertencia.
+El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-0.4.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
+
+### HEIC y AVIF
+
+Zas los abre con los decodificadores de Windows. Windows 11 suele traerlos; si falta alguno, Zas te dice cuál instalar desde Microsoft Store:
+
+| Formato | Extensiones necesarias |
+|---|---|
+| HEIC | [HEIF Image Extension](https://apps.microsoft.com/detail/9pmmsr1cgpwg) (gratis) y [HEVC Video Extensions](https://apps.microsoft.com/detail/9nmzlz57r3t7) (paga) |
+| AVIF | [HEIF Image Extension](https://apps.microsoft.com/detail/9pmmsr1cgpwg) y [AV1 Video Extension](https://apps.microsoft.com/detail/9mvzqvxjbq9v) (las dos gratis) |
 
 ## Controles
 
@@ -83,16 +95,18 @@ Clic derecho en cualquier parte de la foto. Los cambios se ven en el momento y q
 | Color del fondo | Tinta de Zas, negro, gris, blanco o cualquier otro | Tinta de Zas |
 | Al abrir una foto | Como la última vez, siempre a pantalla completa, siempre en ventana | Como la última vez |
 | Efecto de apertura | Sí, no | No |
+| Idioma | El de Windows, español, inglés | El de Windows |
 
 De fábrica viene la combinación más rápida: la transparencia y el efecto de apertura tienen que esperar a la tarjeta gráfica antes de mostrar la foto.
 
 ## Por qué es rápido
 
 1. **Nunca decodifica de más.** Un JPEG se puede decodificar directamente a 1/2, 1/4 o 1/8 de su tamaño: Zas elige el menor que todavía cubre la pantalla.
-2. **Todo empieza a la vez.** La foto ya se está decodificando mientras se crea la ventana.
-3. **El primer cuadro no espera a la tarjeta gráfica.** Con las opciones de fábrica se pinta con GDI; la GPU se prepara con la foto ya a la vista y después se encarga del zoom y el desplazamiento.
-4. **La siguiente ya está lista.** Las vecinas se decodifican en segundo plano, en hilos que nunca demoran a la actual.
-5. **Las bibliotecas se cargan al usarlas.** Direct3D, Direct2D y DirectWrite no se cargan al arrancar.
+2. **Decodifica un mismo JPEG con todos los núcleos.** El formato es una sola tira, sin marcas para saltar. Zas encuentra en paralelo dónde empieza cada franja y las decodifica todas a la vez. El resultado es idéntico, píxel por píxel, al de leerlo en orden.
+3. **Todo empieza a la vez.** La foto ya se está decodificando mientras se crea la ventana.
+4. **El primer cuadro no espera a la tarjeta gráfica.** Con las opciones de fábrica se pinta con GDI; la GPU se prepara con la foto ya a la vista y después se encarga del zoom y el desplazamiento.
+5. **La siguiente ya está lista.** Las vecinas se decodifican en segundo plano, en hilos que nunca demoran a la actual.
+6. **Las bibliotecas se cargan al usarlas.** Direct3D, Direct2D y DirectWrite no se cargan al arrancar.
 
 ## Tecnologías
 
@@ -105,6 +119,8 @@ De fábrica viene la combinación más rápida: la transparencia y el efecto de 
 | DirectComposition | Fondo traslúcido y efecto de apertura |
 | [libjpeg-turbo](https://libjpeg-turbo.org) | Decodificación de JPEG con instrucciones SIMD |
 | [image](https://github.com/image-rs/image) | PNG, WebP, GIF y BMP |
+| [moxcms](https://github.com/awxkee/moxcms) | Perfiles de color |
+| Windows Imaging Component | HEIC y AVIF |
 | [NSIS](https://nsis.sourceforge.io) | Instalador |
 | Docker, MinGW-w64 y Wine | Compilar y probar para Windows desde Linux |
 
@@ -128,7 +144,7 @@ tools/compilar.sh --pruebas   # pruebas, clippy y compilación; deja todo en dis
 tools/probar-wine.sh          # usa el visor y el instalador en Wine y guarda capturas
 ```
 
-Wine no tiene compositor: el fondo traslúcido y el efecto de apertura se comprueban en un Windows real con el [flujo «Windows»](.github/workflows/windows.yml), que se lanza desde la pestaña Actions.
+Wine no tiene compositor: el fondo traslúcido y el efecto de apertura se comprueban en un Windows real, junto con HEIC, AVIF, los perfiles de color y las animaciones, con el [flujo «Windows»](.github/workflows/windows.yml), que se lanza desde la pestaña Actions.
 
 Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [Cómo se mide](docs/medicion.es.md).
 
@@ -138,9 +154,10 @@ Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [C
 - [x] Galería, zoom, formatos y orientación
 - [x] Instalador y efecto de apertura opcional
 - [x] Modo ventana, menú de opciones y fondo traslúcido
-- [ ] Decodificar más rápido los JPEG grandes
-- [ ] GIF animados y perfiles de color
-- [ ] HEIC y AVIF
+- [x] Interfaz en español e inglés
+- [x] Decodificar más rápido los JPEG grandes
+- [x] Imágenes animadas y perfiles de color
+- [x] HEIC y AVIF
 - [ ] Comparación publicada contra otros visores
 - [ ] macOS
 

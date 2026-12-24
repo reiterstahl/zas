@@ -1,6 +1,7 @@
 //! Lo que Zas recuerda entre una vez y otra, en `HKCU\Software\Zas`.
 
 use crate::dinamico::funcion;
+use crate::idioma::Idioma;
 use std::ffi::c_void;
 use windows::Win32::Foundation::RECT;
 use windows::core::{PCWSTR, s, w};
@@ -10,6 +11,7 @@ const CLAVE: PCWSTR = w!("Software\\Zas");
 const EFECTO: PCWSTR = w!("EfectoApertura");
 const MODO: PCWSTR = w!("ModoVentana");
 const AL_ABRIR: PCWSTR = w!("AlAbrir");
+const IDIOMA: PCWSTR = w!("Idioma");
 const COLOR: PCWSTR = w!("ColorFondo");
 const TRANSPARENCIA: PCWSTR = w!("Transparencia");
 const PRESENTADO: PCWSTR = w!("Presentado");
@@ -86,6 +88,18 @@ pub fn al_abrir() -> AlAbrir {
 
 pub fn guardar_al_abrir(m: AlAbrir) -> bool {
     guardar(AL_ABRIR, REG_DWORD, &(m as u32))
+}
+
+pub fn idioma() -> Idioma {
+    match leer::<u32>(IDIOMA) {
+        Some(1) => Idioma::Espanol,
+        Some(2) => Idioma::Ingles,
+        _ => Idioma::Automatico,
+    }
+}
+
+pub fn guardar_idioma(i: Idioma) -> bool {
+    guardar(IDIOMA, REG_DWORD, &(i as u32))
 }
 
 /// ¿Toca abrir la foto en una ventana y no a pantalla completa?

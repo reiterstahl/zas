@@ -40,3 +40,35 @@ jobs:
           name: capturas
           path: capturas/
           retention-days: 7
+  formatos:
+    needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows 11 ya trae todos los códecs. Al Server se le instalan dos, y queda sin el de HEIC.
+          - { os: windows-11-arm, falta: "" }
+          - { os: windows-latest, falta: heic }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: zas
+          path: dist
+      - if: matrix.falta != ''
+        shell: powershell
+        run: |
+          foreach ($id in '9PMMSR1CGPWG', '9MVZQVXJBQ9V') {
+            winget install --id $id --source msstore --accept-source-agreements --accept-package-agreements --silent | Out-Null
+          }
+          exit 0
+      - shell: powershell
+        run: ./tools/probar-formatos.ps1 -Falta "${{ matrix.falta }}"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-${{ matrix.os }}
+          path: capturas/
+          retention-days: 7

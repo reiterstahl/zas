@@ -1,11 +1,11 @@
 //! Decodifica en segundo plano la foto actual y sus vecinas.
 
-use crate::{Foto, abrir};
+use crate::{Error, Foto, abrir, nucleos};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-pub type Resultado = Result<Arc<Foto>, String>;
+pub type Resultado = Result<Arc<Foto>, Error>;
 type Tamano = (usize, usize);
 /// Lo que hay que rehacer si cambia: el tamaño y el fondo sobre el que se apoya lo transparente.
 type Destino = (Tamano, [u8; 3]);
@@ -109,8 +109,11 @@ fn trabajar(c: &Compartido, cuantas: usize) {
         };
         e.en_curso.insert(ruta.clone());
         let destino = e.destino;
+        // La que se está mirando usa toda la máquina; las vecinas se reparten lo que quede.
+        let actual = e.deseadas.first() == Some(&ruta);
+        let hilos = if actual { nucleos() } else { nucleos() / 4 };
         drop(e);
-        let r = abrir(&ruta, destino.0, destino.1).map(Arc::new);
+        let r = abrir(&ruta, destino.0, destino.1, hilos).map(Arc::new);
         e = c.estado();
         e.en_curso.remove(&ruta);
         // Pudo dejar de hacer falta mientras se decodificaba.

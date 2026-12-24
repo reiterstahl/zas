@@ -11,6 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
 use windows::core::{HSTRING, PWSTR};
 
 const LIMITE: Duration = Duration::from_secs(15);
+const LIMITE_ETAPAS: Duration = Duration::from_secs(5);
 const PAUSA: Duration = Duration::from_millis(250);
 
 struct Medida {
@@ -294,12 +295,23 @@ fn etapas_de_zas(carpeta: &Path, fotos: &[PathBuf], salida: &Path) -> Result<(),
         _ = std::fs::remove_file(&archivo);
         for _ in 0..5 {
             for pintor in ["gdi", "d3d11"] {
-                std::process::Command::new(&zas)
+                let mut proceso = std::process::Command::new(&zas)
                     .args(["--pintor", pintor, "--tiempos"])
                     .arg(&archivo)
                     .arg(foto)
-                    .status()
+                    .spawn()
                     .map_err(|e| e.to_string())?;
+                // Sin este límite, una apertura fallida dejaría la medición esperando para siempre.
+                let limite = Instant::now() + LIMITE_ETAPAS;
+                while proceso.try_wait().map_err(|e| e.to_string())?.is_none() {
+                    if Instant::now() > limite {
+                        println!("Zas ({pintor}) no terminó a tiempo; se sigue sin ese dato.");
+                        _ = proceso.kill();
+                        _ = proceso.wait();
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
                 std::thread::sleep(PAUSA);
             }
         }

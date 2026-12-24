@@ -57,8 +57,8 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 LangString T_LISTO ${LANG_SPANISH} "Zas está listo"
 LangString T_LISTO ${LANG_ENGLISH} "Zas is ready"
-LangString T_PREDETERMINADO ${LANG_SPANISH} "Windows pide que seas vos quien elija el visor predeterminado.$\r$\n$\r$\nEn la Configuración que se abre a continuación, elegí Zas para los formatos que quieras: JPG, PNG, WebP, GIF y BMP."
-LangString T_PREDETERMINADO ${LANG_ENGLISH} "Windows asks you to choose the default viewer yourself.$\r$\n$\r$\nIn the Settings page that opens next, pick Zas for the formats you want: JPG, PNG, WebP, GIF and BMP."
+LangString T_PREDETERMINADO ${LANG_SPANISH} "Windows pide que seas vos quien elija el visor predeterminado.$\r$\n$\r$\nEn la Configuración que se abre a continuación, elegí Zas para los formatos que quieras: JPG, PNG, WebP, GIF, BMP, HEIC y AVIF."
+LangString T_PREDETERMINADO ${LANG_ENGLISH} "Windows asks you to choose the default viewer yourself.$\r$\n$\r$\nIn the Settings page that opens next, pick Zas for the formats you want: JPG, PNG, WebP, GIF, BMP, HEIC and AVIF."
 LangString T_ABRIR_CONFIGURACION ${LANG_SPANISH} "Elegir Zas como visor predeterminado"
 LangString T_ABRIR_CONFIGURACION ${LANG_ENGLISH} "Choose Zas as the default viewer"
 LangString T_EFECTO ${LANG_SPANISH} "Efecto de apertura"
@@ -90,6 +90,10 @@ LangString T_NO_CIERRA ${LANG_ENGLISH} "Zas is still open. Close it and try agai
   !insertmacro ${ACCION} "webp" "WebP"
   !insertmacro ${ACCION} "gif" "GIF"
   !insertmacro ${ACCION} "bmp" "BMP"
+  !insertmacro ${ACCION} "heic" "HEIC"
+  !insertmacro ${ACCION} "heif" "HEIC"
+  !insertmacro ${ACCION} "hif" "HEIC"
+  !insertmacro ${ACCION} "avif" "AVIF"
 !macroend
 
 !macro REGISTRAR EXT TIPO

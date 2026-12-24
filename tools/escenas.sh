@@ -66,6 +66,31 @@ galeria() {
   cierra; echo LISTO
 }
 
+# Espera a ver los dos colores de una animación que alterna, dos veces cada uno.
+espera_alternancia() {
+  local i
+  for i in 1 2; do espera_color "$1, rojo" 960 540 ff0000; espera_color "$1, verde" 960 540 00ff00; done
+}
+
+formatos() {
+  mkdir -p /tmp/f; cp /tools/muestras/* /tmp/f/
+  # Orden de la carpeta: girada.avif, girada.heic, mueve.gif, mueve.webp, p3.avif, p3.heic, p3.jpg
+  (wine zas.exe 'Z:\tmp\f\mueve.gif' &)
+  espera_titulo 'mueve.gif - Zas'; sleep 2; espera_alternancia gif
+  tecla Right; espera_titulo 'mueve.webp - Zas'; espera_alternancia webp
+  tecla 1; espera_alternancia 'webp con zoom'; tecla 0
+  tecla End; espera_titulo 'p3.jpg - Zas'; sleep 0.5; foto formatos-p3
+  local c; c=$(color 960 540); case $c in d[012]9[2345]5[abcd]) ;; *) echo "FALLA: perfil P3: $c" ;; esac
+  # Wine no trae los códecs: tiene que decir cuáles faltan.
+  tecla Home; espera_titulo 'girada.avif - Zas'; espera_blanco 'falta AVIF' 460 480 1000x120; foto formatos-falta-avif
+  tecla Right; espera_titulo 'girada.heic - Zas'; foto formatos-falta-heic
+  cierra; wine reg add 'HKCU\Software\Zas' /v Idioma /t REG_DWORD /d 1 /f >/dev/null 2>&1
+  reabre; (wine zas.exe 'Z:\tmp\f\girada.heic' &) # lo mismo, en español
+  espera_titulo 'girada.heic - Zas'; sleep 2; foto formatos-espanol
+  xdotool mousemove 960 700 click 3; foto formatos-menu-espanol; tecla Escape; sleep 0.5
+  cierra; echo LISTO
+}
+
 zoom() {
   (wine zas.exe 'Z:\muestras\zas-24mp.jpg' &)
   espera_titulo 'zas-24mp.jpg - Zas'; sleep 2.5
@@ -170,7 +195,7 @@ instalador() {
   ls "$dir"
   for f in zas.exe LICENCIAS.txt Desinstalar.exe; do [ -f "$dir/$f" ] || echo "FALLA: falta $f"; done
   local c='HKCU\Software\Classes' x
-  for x in jpg:JPEG jpeg:JPEG png:PNG webp:WebP gif:GIF bmp:BMP; do
+  for x in jpg:JPEG jpeg:JPEG png:PNG webp:WebP gif:GIF bmp:BMP heic:HEIC hif:HEIC avif:AVIF; do
     valor abrir-con "$c\\.${x%:*}\\OpenWithProgids" "Zas.${x#*:}" "Zas.${x#*:}"
     valor capacidad 'HKCU\Software\Zas\Capabilities\FileAssociations' ".${x%:*}" "Zas.${x#*:}"
     valor orden "$c\\Zas.${x#*:}\\shell\\open\\command" - '\zas.exe" "%1"'

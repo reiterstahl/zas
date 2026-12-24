@@ -1,0 +1,8 @@
+[package]
+name = "zas-nucleo"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+turbojpeg = { version = "1.6", default-features = false, features = ["cmake", "require-simd"] }

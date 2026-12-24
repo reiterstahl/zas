@@ -1,0 +1,12 @@
+﻿ZAS - fase 0
+
+1. Descomprimí todo en una carpeta.
+2. Cerrá los visores de imágenes que tengas abiertos.
+3. Doble clic en medidor.exe y no toques nada hasta que termine.
+   Vas a ver fotos verdes con un bloque magenta abrirse y cerrarse.
+4. Pasá la carpeta "resultados".
+
+Para sumar un visor portable, desde una terminal en esta carpeta:
+   medidor.exe --visor "QuickView=C:\ruta\QuickView.exe"
+
+Para ver una foto tuya: arrastrá un JPEG sobre zas.exe. Esc cierra.

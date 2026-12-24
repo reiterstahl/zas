@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/nucleo", "crates/zas", "crates/medidor"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

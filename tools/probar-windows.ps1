@@ -90,6 +90,8 @@ Pref Presentado 1
 # --- Opaco, a pantalla completa
 $h = Abre; Foto 1-opaca
 Exige (Completa $h) 'abre a pantalla completa'
+$ext = (Get-ProcessMitigation -Id (Get-Process zas).Id).ExtensionPoint.DisableExtensionPoints
+Exige ("$ext" -eq 'ON') "no deja que otros programas se carguen adentro: $ext"
 Exige (Cerca (Punto $x $my) 0x16 0x18 0x1D) 'fondo opaco'
 Exige (Cerca (Punto $mx $my) 255 0 0) 'la foto se ve'
 Cierra

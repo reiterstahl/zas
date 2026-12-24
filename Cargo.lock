@@ -190,7 +190,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "medidor"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "turbojpeg",
  "windows",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "zas"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "embed-resource",
  "windows",
@@ -649,7 +649,7 @@ dependencies = [
 
 [[package]]
 name = "zas-nucleo"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "image",
  "memchr",

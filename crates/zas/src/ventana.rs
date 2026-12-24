@@ -15,7 +15,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::Diagnostics::Debug::OutputDebugStringW;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+use windows::Win32::System::Threading::*;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -71,8 +71,24 @@ fn con_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|a| a.try_borrow_mut().ok()?.as_mut().map(f))
 }
 
+/// Muchos programas (carteles de FPS, retoques de escritorio) se cargan dentro de cada proceso que
+/// abre una ventana, y hacen esperar a la foto: se midieron más de 100 ms por uno solo. Windows
+/// permite rechazarlos, pero solo antes de crear la primera ventana.
+fn rechazar_intrusos() {
+    let politica = 1u32; // DisableExtensionPoints
+    // Si Windows no lo acepta, Zas funciona igual, solo que más lento.
+    unsafe {
+        _ = SetProcessMitigationPolicy(
+            ProcessExtensionPointDisablePolicy,
+            (&raw const politica).cast(),
+            size_of_val(&politica),
+        );
+    }
+}
+
 pub fn ejecutar() {
     marcar("inicio");
+    rechazar_intrusos();
     let (pantalla, cursor) = pantalla_del_cursor();
     let opciones = leer_opciones(cursor);
     // La bienvenida es siempre una ventana; las fotos, según lo elegido.
@@ -174,14 +190,17 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
     }
     unsafe {
         let modulo = GetModuleHandleW(None)?;
+        let cursor = LoadCursorW(None, IDC_ARROW)?;
+        let iconos = (icono(SM_CXICON), icono(SM_CXSMICON));
+        marcar("iconos");
         let clase = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             style: CS_DBLCLKS,
             lpfnWndProc: Some(procedimiento),
             hInstance: modulo.into(),
-            hCursor: LoadCursorW(None, IDC_ARROW)?,
-            hIcon: icono(SM_CXICON),
-            hIconSm: icono(SM_CXSMICON),
+            hCursor: cursor,
+            hIcon: iconos.0,
+            hIconSm: iconos.1,
             lpszClassName: w!("Zas"),
             ..Default::default()
         };
@@ -200,6 +219,7 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
             Some(modulo.into()),
             None,
         )?;
+        marcar("creada");
         // La animación de apertura de Windows retrasaría la foto.
         for atributo in [DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE] {
             let si = BOOL::from(true);

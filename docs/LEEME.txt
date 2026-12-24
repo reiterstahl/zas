@@ -6,7 +6,8 @@ Para usarlo como visor predeterminado conviene el instalador.
   Flechas            siguiente / anterior
   Rueda, + y -       zoom
   Doble clic         tamaño real / ajustar
-  Arrastrar          moverse con zoom
+  Arrastrar          moverse con zoom, o mover la ventana
+  Clic derecho       opciones: fondo, transparencia, ventana
   F o F11            pantalla completa / ventana
   E                  efecto de apertura sí / no
   Ctrl+O             abrir otra

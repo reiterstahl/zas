@@ -1,6 +1,7 @@
 //! Estado del visor: qué foto se ve, cómo, y qué falta cargar.
 
 use crate::gpu::{Dispositivos, Escena, Gpu, Textura};
+use crate::preferencias::{self, Aspecto};
 use crate::tiempos::{anotar, marcar};
 use crate::ventana::{self, Buzon};
 use crate::{apertura, dinamico, gdi};
@@ -8,23 +9,29 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
-use zas_nucleo::marca::{Pose, TINTA, pose};
+use zas_nucleo::marca::{Pose, pose};
 use zas_nucleo::{Cargador, Foto, Galeria, Vista, abrir_completa, encajar};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 pub const PACIENCIA: Duration = Duration::from_millis(150);
 /// Con el efecto encendido hay algo por ver al final: conviene aguantar un poco más.
 const PACIENCIA_CON_EFECTO: Duration = Duration::from_millis(400);
+/// Cuánto puede hacer esperar la GPU a una foto lista, si hace falta para el efecto o el fondo.
+const ESPERA_GPU: Duration = Duration::from_millis(250);
 const DURACION_ROTULO: Duration = Duration::from_millis(1400);
+const DURACION_AVISO: Duration = Duration::from_secs(5);
 const PASO_ZOOM: f64 = 1.25;
 
 #[derive(Default)]
 pub struct Opciones {
     pub foto: Option<PathBuf>,
     pub esperar_gpu: bool,
+    /// Abrir la foto en una ventana y no a pantalla completa.
+    pub en_ventana: bool,
     pub tiempos: Option<PathBuf>,
     /// Duración del efecto de apertura y punto de la pantalla del que sale la foto.
     pub efecto: Option<(Duration, POINT)>,
+    pub aspecto: Aspecto,
 }
 
 /// Lo que los otros hilos le cuentan a la ventana.
@@ -69,6 +76,13 @@ pub struct App {
     gpu: Option<Gpu>,
     gpu_pedida: bool,
     fallos_gpu: u32,
+    /// Ya se esperó bastante a la GPU: la foto se muestra sin ella.
+    sin_esperar: bool,
+    /// La ventana deja ver lo que hay detrás donde no se pinta nada.
+    transparente: bool,
+    /// Falta borrar lo que GDI haya dejado debajo del compositor.
+    por_vaciar: bool,
+    /// Texto y momento en que se va.
     rotulo: Option<(String, Instant)>,
     bienvenida: Option<Instant>,
     visible: bool,
@@ -94,6 +108,9 @@ impl App {
             gpu: None,
             gpu_pedida: false,
             fallos_gpu: 0,
+            sin_esperar: false,
+            transparente: false,
+            por_vaciar: true,
             rotulo: None,
             bienvenida: None,
             visible: false,
@@ -102,7 +119,7 @@ impl App {
 
     pub fn empezar(&mut self) {
         if let Some(foto) = self.opciones.foto.clone() {
-            if self.opciones.esperar_gpu {
+            if self.opciones.esperar_gpu || self.necesita_compositor() {
                 self.pedir_gpu();
             }
             self.abrir(foto);
@@ -129,11 +146,48 @@ impl App {
         self.galeria.is_none()
     }
 
+    /// Color y opacidad del fondo. La bienvenida es siempre la de la marca.
+    fn fondo(&self) -> ([u8; 3], f32) {
+        let a = if self.en_bienvenida() { Aspecto::default() } else { self.opciones.aspecto };
+        (a.color, 1.0 - a.transparencia as f32 / 100.0)
+    }
+
+    fn necesita_compositor(&self) -> bool {
+        self.opciones.aspecto.transparencia > 0 || (!self.visible && self.opciones.efecto.is_some())
+    }
+
+    pub fn aspecto(&self) -> Aspecto {
+        self.opciones.aspecto
+    }
+
+    pub fn cambiar_aspecto(&mut self, nuevo: Aspecto) {
+        let antes = std::mem::replace(&mut self.opciones.aspecto, nuevo);
+        if !preferencias::guardar_aspecto(&nuevo) {
+            self.rotular("No se pudo guardar la preferencia".into());
+        }
+        if self.gpu.as_ref().is_some_and(|g| !g.es_compuesta()) && self.necesita_compositor() {
+            self.gpu = None; // se rehace por el compositor
+            self.soltar_texturas();
+            self.pedir_gpu();
+        }
+        if antes.color != nuevo.color && self.galeria.is_some() {
+            // Las imágenes con partes transparentes se apoyan sobre el color nuevo.
+            if let Some(m) = &mut self.mostrada {
+                m.completa = Completa::No;
+            }
+            self.pedir();
+            if !self.vista.esta_ajustada() {
+                self.pedir_completa();
+            }
+        }
+        self.pintar();
+    }
+
     // --- Carga ---------------------------------------------------------------------------------
 
     fn pedir(&mut self) {
         let Some(g) = &self.galeria else { return };
-        self.cargador.pedir(g.cercanas(self.hacia), self.tamano);
+        self.cargador.pedir(g.cercanas(self.hacia), self.tamano, self.opciones.aspecto.color);
         self.esperando = Some(Instant::now());
         self.error = None;
         self.revisar();
@@ -191,14 +245,22 @@ impl App {
                     if pasos != 0 {
                         self.mover(pasos, false);
                     } else if let Some(g) = &self.galeria {
-                        self.cargador.pedir(g.cercanas(self.hacia), self.tamano);
+                        self.cargador.pedir(
+                            g.cercanas(self.hacia),
+                            self.tamano,
+                            self.opciones.aspecto.color,
+                        );
                     }
                 }
             }
             Mensaje::Gpu(r) => {
                 self.gpu_pedida = false;
-                match r.and_then(|d| Gpu::nueva(d, self.hwnd, self.tamano)) {
+                let compuesta = self.necesita_compositor();
+                match r.and_then(|d| Gpu::nueva(d, self.hwnd, self.tamano, compuesta)) {
                     Ok(g) => {
+                        if compuesta && !g.es_compuesta() && self.fondo().1 < 1.0 && self.visible {
+                            self.rotular("Esta PC no admite el fondo traslúcido".into());
+                        }
                         self.gpu = Some(g);
                         marcar("gpu");
                         if self.en_bienvenida() {
@@ -246,8 +308,9 @@ impl App {
         }
         m.completa = Completa::Pedida(Instant::now());
         let (ruta, buzon, max) = (m.ruta.clone(), self.buzon.clone(), gpu.max_lado());
+        let color = self.opciones.aspecto.color;
         std::thread::spawn(move || {
-            let r = abrir_completa(&ruta, max, TINTA);
+            let r = abrir_completa(&ruta, max, color);
             buzon.enviar(Mensaje::Completa(ruta, r));
         });
         ventana::temporizar(self.hwnd, ventana::T_ESPERA, PACIENCIA);
@@ -321,12 +384,19 @@ impl App {
 
     pub fn arrastrar(&mut self, dx: i32, dy: i32) {
         self.vista.arrastrar(dx as f64, dy as f64);
-        ventana::repintar(self.gpu.as_ref().map_or(self.hwnd, Gpu::lienzo));
+        match &self.gpu {
+            Some(g) => g.repintar(),
+            None => ventana::repintar(self.hwnd),
+        }
     }
 
-    fn rotular(&mut self, texto: String) {
-        self.rotulo = Some((texto, Instant::now()));
-        ventana::temporizar(self.hwnd, ventana::T_ROTULO, DURACION_ROTULO);
+    pub fn rotular(&mut self, texto: String) {
+        self.rotular_por(texto, DURACION_ROTULO);
+    }
+
+    fn rotular_por(&mut self, texto: String, dura: Duration) {
+        self.rotulo = Some((texto, Instant::now() + dura));
+        ventana::temporizar(self.hwnd, ventana::T_ROTULO, dura);
     }
 
     /// Ajusta todo al tamaño actual de la ventana. Con `recargar`, pide la foto a la medida.
@@ -338,6 +408,7 @@ impl App {
         if nuevo != self.tamano {
             self.tamano = nuevo;
             self.vista.cambiar_ventana(nuevo);
+            self.por_vaciar = true;
             if self.gpu.as_mut().is_some_and(|g| g.redimensionar(nuevo).is_err()) {
                 self.perder_gpu();
             }
@@ -353,6 +424,10 @@ impl App {
             ventana::T_ESPERA if !self.visible && self.esperando.is_some() => {
                 self.mostrar_ventana();
                 self.preparar_lo_demas();
+            }
+            ventana::T_GPU if !self.visible => {
+                self.sin_esperar = true;
+                self.presentar();
             }
             ventana::T_ROTULO => self.rotulo = None,
             _ => {}
@@ -372,10 +447,23 @@ impl App {
         if self.mostrada.is_none() && self.error.is_none() {
             return;
         }
+        if self.necesita_compositor() && self.gpu.is_none() && self.gpu_pedida && !self.sin_esperar
+        {
+            return ventana::temporizar(self.hwnd, ventana::T_GPU, ESPERA_GPU);
+        }
         marcar("foto");
-        // Se suelta al final, cuando la ventana ya está pintada debajo.
-        let _apertura = self.volar();
-        self.mostrar_ventana();
+        if let Some(dura) = self.despegar() {
+            self.mostrar_ventana();
+            let fondo = self.fondo();
+            if self.gpu.as_mut().is_some_and(|g| g.volar(dura, fondo).is_err()) {
+                self.perder_gpu();
+            }
+            marcar("vuelo_compositor");
+        } else {
+            // Se suelta al final, cuando la ventana ya está pintada debajo.
+            let _apertura = self.volar_sin_gpu();
+            self.mostrar_ventana();
+        }
         marcar("pintado");
         if let Some(archivo) = &self.opciones.tiempos {
             ventana::esperar_composicion();
@@ -387,19 +475,38 @@ impl App {
         self.preparar_lo_demas();
     }
 
-    fn volar(&mut self) -> Option<apertura::Apertura> {
+    fn vuelo(&self, dura: Duration, desde: POINT) -> apertura::Vuelo {
+        apertura::Vuelo {
+            area: ventana::interior(self.hwnd),
+            desde,
+            densidad: ventana::densidad(self.hwnd),
+            dura,
+        }
+    }
+
+    /// Deja listo el efecto para que lo haga el compositor, si puede.
+    fn despegar(&mut self) -> Option<Duration> {
         let (dura, desde) = self.opciones.efecto?;
-        self.pedir_gpu(); // aprovecha el vuelo para prepararse
+        let vuelo = self.vuelo(dura, desde).en_ventana();
+        let fondo = self.fondo();
         let mapa = &self.mostrada.as_ref()?.foto.mapa;
-        let (marco, densidad) = (ventana::marco(self.hwnd), ventana::densidad(self.hwnd));
-        apertura::volar(marco, desde, mapa, densidad, dura)
+        self.gpu.as_mut()?.despegar(&vuelo, mapa, fondo).then_some(dura)
+    }
+
+    /// El mismo efecto, cuadro por cuadro con el procesador.
+    fn volar_sin_gpu(&self) -> Option<apertura::Apertura> {
+        let (dura, desde) = self.opciones.efecto?;
+        let mapa = &self.mostrada.as_ref()?.foto.mapa;
+        let a = apertura::volar(&self.vuelo(dura, desde), mapa, self.fondo().0)
             .inspect_err(|e| ventana::registrar(&format!("sin efecto de apertura: {e}")))
-            .ok()
+            .ok()?;
+        marcar("vuelo_procesador");
+        Some(a)
     }
 
     pub fn alternar_efecto(&mut self) {
-        let si = !dinamico::leer_efecto();
-        self.rotular(match (dinamico::guardar_efecto(si), si) {
+        let si = !preferencias::efecto();
+        self.rotular(match (preferencias::guardar_efecto(si), si) {
             (true, true) => "Efecto de apertura: activado".into(),
             (true, false) => "Efecto de apertura: desactivado".into(),
             (false, _) => "No se pudo guardar la preferencia".into(),
@@ -419,17 +526,33 @@ impl App {
         self.leer_carpeta();
         self.cargador.adelantar_vecinas();
         dinamico::aceptar_arrastre(self.hwnd);
+        if self.galeria.is_some() && preferencias::estrenar() {
+            self.rotular_por("Clic derecho: ventana, fondo y más opciones".into(), DURACION_AVISO);
+        }
+    }
+
+    /// Windows pide repintar. `borrada`: se perdió algo de lo que había.
+    pub fn repintar(&mut self, borrada: bool) {
+        self.por_vaciar |= borrada;
+        self.pintar();
     }
 
     pub fn pintar(&mut self) {
         if !self.visible {
             return;
         }
+        let compuesta = self.gpu.as_ref().is_some_and(Gpu::es_compuesta);
+        if self.transparente != compuesta {
+            self.transparente = compuesta;
+            self.por_vaciar = true;
+            ventana::transparentar(self.hwnd, compuesta);
+        }
+        let fondo = self.fondo();
         let Some(gpu) = &mut self.gpu else {
             let mapa = self.mostrada.as_ref().map(|m| &m.foto.mapa);
             // Tras achicar la ventana, el mapa viejo no entra: espera al nuevo.
             let mapa = mapa.filter(|m| m.ancho <= self.tamano.0 && m.alto <= self.tamano.1);
-            return gdi::pintar(self.hwnd, self.tamano, mapa);
+            return gdi::pintar(self.hwnd, self.tamano, mapa, fondo.0);
         };
 
         let completa = match &self.mostrada {
@@ -476,6 +599,7 @@ impl App {
             .filter(|_| en_bienvenida && ventana::con_animaciones())
             .and_then(|t| pose(t.elapsed().as_secs_f64()));
         let escena = Escena {
+            fondo,
             foto,
             logo: en_bienvenida.then_some(animada.unwrap_or(Pose::QUIETA)),
             mensaje: if en_bienvenida {
@@ -483,13 +607,13 @@ impl App {
             } else {
                 self.error.as_deref()
             },
-            rotulo: self.rotulo.as_ref().filter(|r| r.1.elapsed() < DURACION_ROTULO).map(|r| &*r.0),
+            rotulo: self.rotulo.as_ref().filter(|r| Instant::now() < r.1).map(|r| &*r.0),
             cargando,
             densidad: ventana::densidad(self.hwnd),
         };
         let sigue = cargando.is_some() || animada.is_some();
         match gpu.dibujar(&escena) {
-            Ok(true) if sigue => ventana::repintar(gpu.lienzo()),
+            Ok(true) if sigue => gpu.repintar(),
             // Tapada, Present no espera al monitor: sin esta pausa giraría en vacío.
             Ok(false) if sigue => {
                 ventana::temporizar(self.hwnd, ventana::T_CUADRO, Duration::from_millis(100))
@@ -497,8 +621,11 @@ impl App {
             Ok(_) => {}
             Err(e) => {
                 ventana::registrar(&format!("se perdió la GPU: {e}"));
-                self.perder_gpu();
+                return self.perder_gpu();
             }
+        }
+        if compuesta && std::mem::take(&mut self.por_vaciar) {
+            gdi::vaciar(self.hwnd, self.tamano);
         }
     }
 
@@ -506,11 +633,15 @@ impl App {
     fn perder_gpu(&mut self) {
         self.gpu = None;
         self.fallos_gpu += 1;
+        self.soltar_texturas();
+        self.pedir_gpu();
+    }
+
+    fn soltar_texturas(&mut self) {
         if let Some(m) = &mut self.mostrada {
             m.textura = None;
             m.completa = Completa::No;
         }
-        self.pedir_gpu();
     }
 }
 

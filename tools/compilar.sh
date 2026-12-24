@@ -6,13 +6,14 @@ cd "$(dirname "$0")/.."
 docker build -q --target compilar -t zas-compilar tools >/dev/null || exit 1
 mkdir -p .cache/cargo dist
 W=x86_64-pc-windows-gnu
+cpus=$(nproc); ((cpus > 3)) && cpus=3
 registro=$(mktemp -d)
 trap 'rm -rf "$registro"' EXIT
 
 declare -A tareas
 lanzar() {
   local nombre=$1; shift
-  docker run --rm --memory=2500m --cpus=3 --user "$(id -u):$(id -g)" \
+  docker run --rm --memory=2500m --cpus=$cpus --user "$(id -u):$(id -g)" \
     -v "$PWD:/src" -v "$PWD/.cache:/cache" zas-compilar "$@" >"$registro/$nombre" 2>&1 &
   tareas[$nombre]=$!
 }
@@ -31,6 +32,7 @@ done
 cp target/$W/release/{zas,medidor}.exe dist/
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+rm -f dist/Instalar-Zas-*.exe dist/Zas-portable-*.zip # solo queda la versión actual
 declare -A tareas=()
 lanzar instalador sh -c "python3 tools/licencias.py && makensis -V2 -WX -DVERSION=$version instalador/zas.nsi"
 if wait "${tareas[instalador]}"; then echo "✔ instalador"
@@ -39,7 +41,7 @@ python3 - "$version" <<'PY'
 import sys, zipfile
 v = sys.argv[1]
 with zipfile.ZipFile(f"dist/Zas-portable-{v}.zip", "w", zipfile.ZIP_DEFLATED) as z:
-    for origen in ("dist/zas.exe", "dist/medidor.exe", "dist/LICENCIAS.txt", "docs/LEEME.txt"):
-        z.write(origen, f"Zas-{v}/" + origen.split("/")[1])
+    for origen in ("dist/zas.exe", "dist/medidor.exe", "dist/LICENCIAS.txt", "LICENSE", "docs/LEEME.txt"):
+        z.write(origen, f"Zas-{v}/" + origen.split("/")[-1])
 PY
 ls -l dist/

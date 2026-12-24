@@ -1,6 +1,9 @@
 //! Pintor principal: Direct2D sobre una cadena de intercambio de Direct3D 11.
 
+use crate::apertura::Vuelo;
+use crate::compositor::Compuesta;
 use crate::{dinamico, ventana};
+use std::time::Duration;
 use windows::Win32::Foundation::{DXGI_STATUS_OCCLUDED, HWND};
 use windows::Win32::Graphics::Direct2D::{Common::*, *};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
@@ -33,16 +36,23 @@ impl Dispositivos {
 }
 
 pub struct Gpu {
-    a_la_vista: bool,
     contexto: ID2D1DeviceContext,
     cadena: IDXGISwapChain1,
     texto: IDWriteFactory,
     pincel: ID2D1SolidColorBrush,
     logo: Option<(ID2D1PathGeometry, ID2D1PathGeometry)>,
     tamano: (f32, f32),
-    /// Superficie propia encima de la ventana: mezclar GDI y GPU en una misma no es confiable.
     /// Va al final para que se destruya después de la cadena que dibuja en ella.
-    lienzo: Lienzo,
+    salida: Salida,
+}
+
+/// Por dónde llega a la pantalla lo que se dibuja.
+enum Salida {
+    /// Superficie propia encima de la ventana: mezclar GDI y GPU en una misma no es confiable.
+    /// Es opaca, y lo más directo cuando no hace falta más.
+    Lienzo { lienzo: Lienzo, a_la_vista: bool },
+    /// Por el compositor: permite el fondo traslúcido y el efecto de apertura.
+    Compuesta { ventana: HWND, c: Box<Compuesta> },
 }
 
 struct Lienzo(HWND);
@@ -58,6 +68,8 @@ pub type Textura = ID2D1Bitmap1;
 /// Todo lo que puede haber en un cuadro, de atrás hacia adelante.
 #[derive(Default)]
 pub struct Escena<'a> {
+    /// Color y opacidad. La opacidad solo cuenta con la salida compuesta.
+    pub fondo: ([u8; 3], f32),
     pub foto: Option<(&'a Textura, Rectangulo)>,
     pub logo: Option<Pose>,
     /// Texto grande al centro, o debajo del logo.
@@ -83,11 +95,28 @@ const FORMATO: D2D1_PIXEL_FORMAT =
     D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE };
 
 impl Gpu {
-    pub fn nueva(d: Dispositivos, padre: HWND, tamano: (usize, usize)) -> Result<Self> {
-        Self::sobre(d, Lienzo(ventana::crear_lienzo(padre, tamano)?), tamano)
+    /// Con `compuesta` sale por el compositor. Si no se puede, sale por un lienzo opaco.
+    pub fn nueva(
+        d: Dispositivos,
+        padre: HWND,
+        tamano: (usize, usize),
+        compuesta: bool,
+    ) -> Result<Self> {
+        if compuesta {
+            match Self::sobre(&d, padre, tamano, true) {
+                Err(e) => ventana::registrar(&format!("sin compositor: {e}")),
+                lista => return lista,
+            }
+        }
+        Self::sobre(&d, padre, tamano, false)
     }
 
-    fn sobre(d: Dispositivos, lienzo: Lienzo, (ancho, alto): (usize, usize)) -> Result<Self> {
+    fn sobre(
+        d: &Dispositivos,
+        padre: HWND,
+        (ancho, alto): (usize, usize),
+        compuesta: bool,
+    ) -> Result<Self> {
         unsafe {
             // Un solo cuadro en cola: lo que se ve sigue de cerca al ratón.
             d.dxgi.SetMaximumFrameLatency(1)?;
@@ -99,21 +128,37 @@ impl Gpu {
                 SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                 BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
                 BufferCount: 2,
-                Scaling: DXGI_SCALING_NONE,
+                // Son los valores que exige cada tipo de salida.
+                Scaling: if compuesta { DXGI_SCALING_STRETCH } else { DXGI_SCALING_NONE },
+                AlphaMode: if compuesta {
+                    DXGI_ALPHA_MODE_PREMULTIPLIED
+                } else {
+                    DXGI_ALPHA_MODE_UNSPECIFIED
+                },
                 SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
                 ..Default::default()
             };
-            let cadena = fabrica.CreateSwapChainForHwnd(&d.dxgi, lienzo.0, &desc, None, None)?;
-            _ = fabrica.MakeWindowAssociation(lienzo.0, DXGI_MWA_NO_ALT_ENTER);
+            let (cadena, salida) = if compuesta {
+                let cadena = fabrica.CreateSwapChainForComposition(&d.dxgi, &desc, None)?;
+                let c = Compuesta::nueva(padre, &d.dxgi, &cadena, (ancho, alto))?;
+                (cadena, Salida::Compuesta { ventana: padre, c: Box::new(c) })
+            } else {
+                let lienzo = Lienzo(ventana::crear_lienzo(padre, (ancho, alto))?);
+                let cadena =
+                    fabrica.CreateSwapChainForHwnd(&d.dxgi, lienzo.0, &desc, None, None)?;
+                _ = fabrica.MakeWindowAssociation(lienzo.0, DXGI_MWA_NO_ALT_ENTER);
+                (cadena, Salida::Lienzo { lienzo, a_la_vista: false })
+            };
             let contexto = d.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             contexto.SetDpi(96.0, 96.0);
+            // El suavizado por colores de ClearType necesita saber qué hay detrás del texto.
+            contexto.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let pincel = contexto.CreateSolidColorBrush(&color(BLANCO, 1.0), None)?;
             let mut g = Self {
-                lienzo,
-                a_la_vista: false,
+                salida,
                 contexto,
                 cadena,
-                texto: d.texto,
+                texto: d.texto.clone(),
                 pincel,
                 logo: None,
                 tamano: (0.0, 0.0),
@@ -123,12 +168,36 @@ impl Gpu {
         }
     }
 
-    pub fn lienzo(&self) -> HWND {
-        self.lienzo.0
+    pub fn es_compuesta(&self) -> bool {
+        matches!(self.salida, Salida::Compuesta { .. })
+    }
+
+    /// Pide otro cuadro para cuando la ventana se desocupe.
+    pub fn repintar(&self) {
+        match &self.salida {
+            Salida::Lienzo { lienzo, .. } => ventana::repintar(lienzo.0),
+            Salida::Compuesta { ventana, .. } => ventana::repintar_sin_borrar(*ventana),
+        }
+    }
+
+    /// Prepara el efecto de apertura. `false` si esta salida no puede hacerlo.
+    pub fn despegar(&mut self, v: &Vuelo, mapa: &Mapa, fondo: ([u8; 3], f32)) -> bool {
+        let Salida::Compuesta { c, .. } = &mut self.salida else { return false };
+        c.despegar(v, mapa, fondo)
+            .inspect_err(|e| ventana::registrar(&format!("sin efecto compuesto: {e}")))
+            .is_ok()
+    }
+
+    pub fn volar(&mut self, dura: Duration, fondo: ([u8; 3], f32)) -> Result<()> {
+        let Salida::Compuesta { c, .. } = &mut self.salida else { return Ok(()) };
+        c.volar(dura, fondo)
     }
 
     pub fn redimensionar(&mut self, tamano: (usize, usize)) -> Result<()> {
-        ventana::acomodar_lienzo(self.lienzo.0, tamano);
+        match &self.salida {
+            Salida::Lienzo { lienzo, .. } => ventana::acomodar_lienzo(lienzo.0, tamano),
+            Salida::Compuesta { c, .. } => c.acomodar(tamano)?,
+        }
         unsafe {
             // Nadie puede tener tomado el búfer mientras cambia de tamaño.
             self.contexto.SetTarget(None);
@@ -144,10 +213,14 @@ impl Gpu {
     }
 
     fn enlazar(&mut self, tamano: (usize, usize)) -> Result<()> {
+        let mut formato = FORMATO;
+        if self.es_compuesta() {
+            formato.alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
+        }
         unsafe {
             let superficie: IDXGISurface = self.cadena.GetBuffer(0)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
-                pixelFormat: FORMATO,
+                pixelFormat: formato,
                 dpiX: 96.0,
                 dpiY: 96.0,
                 bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
@@ -181,7 +254,10 @@ impl Gpu {
     pub fn dibujar(&mut self, e: &Escena) -> Result<bool> {
         unsafe {
             self.contexto.BeginDraw();
-            self.contexto.Clear(Some(&color(TINTA, 1.0)));
+            // Compuesta, el fondo lo pone el telón: acá queda el hueco.
+            let limpio =
+                if self.es_compuesta() { color([0; 3], 0.0) } else { color(e.fondo.0, 1.0) };
+            self.contexto.Clear(Some(&limpio));
             // Sin un texto o sin el logo el cuadro igual sirve: no es motivo para perder la GPU.
             if let Err(e) = self.componer(e) {
                 ventana::registrar(&format!("no se pudo componer: {e}"));
@@ -189,11 +265,15 @@ impl Gpu {
             self.contexto.EndDraw(None, None)?;
             let r = self.cadena.Present(1, DXGI_PRESENT(0));
             r.ok()?;
-            if !self.a_la_vista {
-                // Recién ahora hay algo que mostrar: antes taparía la foto con un cuadro vacío.
-                self.a_la_vista = true;
-                ventana::revelar_lienzo(self.lienzo.0);
-                return self.dibujar(e);
+            match &mut self.salida {
+                Salida::Compuesta { c, .. } => c.confirmar(e.fondo)?,
+                Salida::Lienzo { lienzo, a_la_vista } if !*a_la_vista => {
+                    // Recién ahora hay algo que mostrar: antes taparía la foto con un cuadro vacío.
+                    *a_la_vista = true;
+                    ventana::revelar_lienzo(lienzo.0);
+                    return self.dibujar(e);
+                }
+                Salida::Lienzo { .. } => {}
             }
             Ok(r != DXGI_STATUS_OCCLUDED)
         }
@@ -227,8 +307,17 @@ impl Gpu {
                 let t = self.componer_texto(texto, 17.0 * k, ancho - 48.0 * k)?;
                 let mut m = DWRITE_TEXT_METRICS::default();
                 t.GetMetrics(&mut m)?;
-                self.pincel.SetColor(&color(BLANCO, 0.72));
                 let punto = Vector2 { x: 24.0 * k, y: linea - m.height / 2.0 };
+                if e.logo.is_none() {
+                    // Sobre la foto o el escritorio no se sabe qué hay detrás.
+                    let (w, h) = (m.width + 48.0 * k, m.height + 28.0 * k);
+                    let caja = rect((ancho - w) / 2.0, linea - h / 2.0, w, h);
+                    let radio = 10.0 * k;
+                    let placa = D2D1_ROUNDED_RECT { rect: caja, radiusX: radio, radiusY: radio };
+                    self.pincel.SetColor(&color(TINTA, 0.82));
+                    self.contexto.FillRoundedRectangle(&placa, &self.pincel);
+                }
+                self.pincel.SetColor(&color(BLANCO, 0.82));
                 self.contexto.DrawTextLayout(punto, &t, &self.pincel, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
             let mut base = alto - 28.0 * k;

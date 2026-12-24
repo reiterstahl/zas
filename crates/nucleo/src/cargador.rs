@@ -7,14 +7,16 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 pub type Resultado = Result<Arc<Foto>, String>;
 type Tamano = (usize, usize);
+/// Lo que hay que rehacer si cambia: el tamaño y el fondo sobre el que se apoya lo transparente.
+type Destino = (Tamano, [u8; 3]);
 
 #[derive(Default)]
 struct Estado {
     /// Por orden de urgencia; la primera es la que se está mirando.
     deseadas: Vec<PathBuf>,
-    destino: Tamano,
+    destino: Destino,
     en_curso: HashSet<PathBuf>,
-    listas: HashMap<PathBuf, (Tamano, Resultado)>,
+    listas: HashMap<PathBuf, (Destino, Resultado)>,
     cerrar: bool,
 }
 
@@ -34,7 +36,6 @@ impl Estado {
 struct Compartido {
     estado: Mutex<Estado>,
     trabajo: Condvar,
-    fondo: [u8; 3],
     avisar: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -50,11 +51,10 @@ impl Cargador {
     /// `avisar` se llama desde otro hilo cada vez que hay una foto lista.
     ///
     /// Arranca con un único hilo, dedicado a la foto actual: las vecinas nunca la hacen esperar.
-    pub fn nuevo(fondo: [u8; 3], avisar: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn nuevo(avisar: impl Fn() + Send + Sync + 'static) -> Self {
         let c = Self(Arc::new(Compartido {
             estado: Mutex::default(),
             trabajo: Condvar::new(),
-            fondo,
             avisar: Box::new(avisar),
         }));
         c.sumar_hilo(1);
@@ -70,16 +70,16 @@ impl Cargador {
     }
 
     /// Reemplaza la lista de fotos deseadas y suelta la memoria de las que ya no hacen falta.
-    pub fn pedir(&self, deseadas: Vec<PathBuf>, destino: Tamano) {
+    pub fn pedir(&self, deseadas: Vec<PathBuf>, tamano: Tamano, fondo: [u8; 3]) {
         let mut e = self.0.estado();
         e.listas.retain(|p, _| deseadas.contains(p));
         e.deseadas = deseadas;
-        e.destino = destino;
+        e.destino = (tamano, fondo);
         drop(e);
         self.0.trabajo.notify_all();
     }
 
-    /// La foto, si ya está. Tras cambiar el destino puede ser la del tamaño anterior.
+    /// La foto, si ya está. Tras cambiar el tamaño o el fondo puede ser la anterior.
     pub fn obtener(&self, ruta: &Path) -> Option<Resultado> {
         self.0.estado().listas.get(ruta).map(|l| l.1.clone())
     }
@@ -110,7 +110,7 @@ fn trabajar(c: &Compartido, cuantas: usize) {
         e.en_curso.insert(ruta.clone());
         let destino = e.destino;
         drop(e);
-        let r = abrir(&ruta, destino, c.fondo).map(Arc::new);
+        let r = abrir(&ruta, destino.0, destino.1).map(Arc::new);
         e = c.estado();
         e.en_curso.remove(&ruta);
         // Pudo dejar de hacer falta mientras se decodificaba.
@@ -138,7 +138,7 @@ mod pruebas {
             image::RgbImage::new(64, 32).save(r).unwrap();
         }
         let (tx, rx) = mpsc::channel();
-        let c = Cargador::nuevo([0; 3], move || _ = tx.send(()));
+        let c = Cargador::nuevo(move || _ = tx.send(()));
         c.adelantar_vecinas();
         let esperar = |n: usize| {
             for _ in 0..n {
@@ -147,22 +147,25 @@ mod pruebas {
         };
         let ancho = |r: &Path| c.obtener(r).map(|f| f.unwrap().mapa.ancho);
 
-        c.pedir(rutas[..3].to_vec(), (32, 32));
+        c.pedir(rutas[..3].to_vec(), (32, 32), [0; 3]);
         esperar(3);
         assert!(rutas[..3].iter().all(|r| ancho(r) == Some(32)));
         assert_eq!(ancho(&rutas[3]), None);
 
-        c.pedir(rutas[2..5].to_vec(), (32, 32));
+        c.pedir(rutas[2..5].to_vec(), (32, 32), [0; 3]);
         esperar(2);
         assert_eq!(ancho(&rutas[0]), None);
         assert_eq!(ancho(&rutas[4]), Some(32));
 
-        c.pedir(vec![rutas[4].clone()], (16, 16));
+        c.pedir(vec![rutas[4].clone()], (16, 16), [0; 3]);
         assert_eq!(ancho(&rutas[4]), Some(32), "sirve la anterior mientras llega la nueva");
         esperar(1);
         assert_eq!(ancho(&rutas[4]), Some(16));
 
-        c.pedir(vec![dir.join("falta.png")], (16, 16));
+        c.pedir(vec![rutas[4].clone()], (16, 16), [9; 3]);
+        esperar(1); // otro fondo: se rehace
+
+        c.pedir(vec![dir.join("falta.png")], (16, 16), [0; 3]);
         esperar(1);
         assert!(c.obtener(&dir.join("falta.png")).unwrap().is_err());
         std::fs::remove_dir_all(dir).unwrap();

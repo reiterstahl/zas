@@ -36,20 +36,22 @@ Es una meta, no una afirmación. Lo vamos a decir recién cuando lo demuestre un
 - **Zoom:** rueda hacia el cursor, arrastrar para moverse y doble clic para el tamaño real.
 - **Formatos:** JPEG, PNG, WebP, BMP y GIF (primer cuadro).
 - **Fotos de celular siempre derechas**, gracias a la orientación EXIF.
-- **Efecto de apertura (opcional):** la foto crece desde donde hiciste doble clic.
+- **Pantalla completa o ventana:** la ventana se mueve arrastrándola desde cualquier parte de la foto. Zas recuerda el último modo, lugar y tamaño.
+- **El fondo a tu gusto:** elegí el color y cuánto se deja ver el escritorio.
+- **Efecto de apertura (opcional):** la foto crece desde donde hiciste doble clic, animada por Windows a la frecuencia de tu monitor.
 - **Liviano:** un programa de 2 MB con un instalador de menos de 1 MB.
 
 ![Zas mostrando una foto a pantalla completa, con su nombre y posición en la carpeta](docs/img/galeria.jpg)
 
 ## Estado
 
-Versión 0.2.0, en desarrollo activo. Funciona y se está probando en Windows. Por ahora la interfaz del visor está en español; el instalador sigue el idioma de Windows (español o inglés).
+Versión 0.3.0, en desarrollo activo. Funciona y se está probando en Windows. Por ahora la interfaz del visor está en español; el instalador sigue el idioma de Windows (español o inglés).
 
 ## Instalar
 
 Necesita Windows 10 o posterior, de 64 bits.
 
-1. Ejecutá `Instalar-Zas-0.2.0.exe`. Se instala solo para tu usuario y no pide permisos de administrador.
+1. Ejecutá `Instalar-Zas-0.3.0.exe`. Se instala solo para tu usuario y no pide permisos de administrador.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
@@ -63,17 +65,32 @@ Todavía no hay descargas públicas; por ahora el instalador se [compila desde e
 | Primera / última | <kbd>Inicio</kbd> / <kbd>Fin</kbd> | |
 | Zoom | <kbd>+</kbd> <kbd>-</kbd> | Rueda |
 | Tamaño real / ajustar | <kbd>1</kbd> / <kbd>0</kbd> | Doble clic alterna |
-| Moverse | | Arrastrar |
+| Moverse por una foto ampliada | | Arrastrar |
+| Mover la ventana | | Arrastrar la foto sin ampliar, o la barra de título |
 | Pantalla completa / ventana | <kbd>F</kbd> o <kbd>F11</kbd> | |
 | Efecto de apertura sí / no | <kbd>E</kbd> | |
 | Abrir otra imagen | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarla sobre la ventana |
+| Menú de opciones | <kbd>Menú</kbd> o <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
 | Cerrar | <kbd>Esc</kbd> | |
+
+## Opciones
+
+Clic derecho en cualquier parte de la foto. Los cambios se ven en el momento y quedan guardados.
+
+| Opción | Para elegir | De fábrica |
+|---|---|---|
+| Transparencia del fondo | Ninguna, 20 %, 40 %, 60 %, 80 % | Ninguna |
+| Color del fondo | Tinta de Zas, negro, gris, blanco o cualquier otro | Tinta de Zas |
+| Al abrir una foto | Como la última vez, siempre a pantalla completa, siempre en ventana | Como la última vez |
+| Efecto de apertura | Sí, no | No |
+
+De fábrica viene la combinación más rápida: la transparencia y el efecto de apertura tienen que esperar a la tarjeta gráfica antes de mostrar la foto.
 
 ## Por qué es rápido
 
 1. **Nunca decodifica de más.** Un JPEG se puede decodificar directamente a 1/2, 1/4 o 1/8 de su tamaño: Zas elige el menor que todavía cubre la pantalla.
 2. **Todo empieza a la vez.** La foto ya se está decodificando mientras se crea la ventana.
-3. **El primer cuadro no espera a la tarjeta gráfica.** Se pinta con GDI; la GPU se prepara con la foto ya a la vista y después se encarga del zoom y el desplazamiento.
+3. **El primer cuadro no espera a la tarjeta gráfica.** Con las opciones de fábrica se pinta con GDI; la GPU se prepara con la foto ya a la vista y después se encarga del zoom y el desplazamiento.
 4. **La siguiente ya está lista.** Las vecinas se decodifican en segundo plano, en hilos que nunca demoran a la actual.
 5. **Las bibliotecas se cargan al usarlas.** Direct3D, Direct2D y DirectWrite no se cargan al arrancar.
 
@@ -83,8 +100,9 @@ Todavía no hay descargas públicas; por ahora el instalador se [compila desde e
 |---|---|
 | [Rust](https://www.rust-lang.org) | Todo el programa, compilado a código nativo, sin runtime ni framework de interfaz |
 | [windows-rs](https://github.com/microsoft/windows-rs) | Acceso directo a la API de Windows |
-| Win32 y GDI | Ventana, teclado y ratón, primer cuadro y efecto de apertura |
+| Win32 y GDI | Ventana, teclado y ratón, menú y primer cuadro |
 | Direct3D 11, Direct2D y DirectWrite | Zoom, desplazamiento, textos y logo animado |
+| DirectComposition | Fondo traslúcido y efecto de apertura |
 | [libjpeg-turbo](https://libjpeg-turbo.org) | Decodificación de JPEG con instrucciones SIMD |
 | [image](https://github.com/image-rs/image) | PNG, WebP, GIF y BMP |
 | [NSIS](https://nsis.sourceforge.io) | Instalador |
@@ -110,6 +128,8 @@ tools/compilar.sh --pruebas   # pruebas, clippy y compilación; deja todo en dis
 tools/probar-wine.sh          # usa el visor y el instalador en Wine y guarda capturas
 ```
 
+Wine no tiene compositor: el fondo traslúcido y el efecto de apertura se comprueban en un Windows real con el [flujo «Windows»](.github/workflows/windows.yml), que se lanza desde la pestaña Actions.
+
 Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [Cómo se mide](docs/medicion.es.md).
 
 ## Hoja de ruta
@@ -117,6 +137,7 @@ Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [C
 - [x] Prototipo y herramienta de medición
 - [x] Galería, zoom, formatos y orientación
 - [x] Instalador y efecto de apertura opcional
+- [x] Modo ventana, menú de opciones y fondo traslúcido
 - [ ] Decodificar más rápido los JPEG grandes
 - [ ] GIF animados y perfiles de color
 - [ ] HEIC y AVIF
@@ -125,6 +146,6 @@ Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [C
 
 ## Licencia
 
-Zas va a ser software libre. La licencia se definirá antes de hacer público el repositorio.
+Zas es software libre bajo la [GPL-3.0](LICENSE): podés usarlo, estudiarlo, compartirlo y modificarlo. Si distribuís tu propia versión, tenés que compartir su código con la misma licencia.
 
 El instalador incluye `LICENCIAS.txt`, con las licencias de todas las bibliotecas que usa Zas. La lectura de JPEG se basa en parte en el trabajo del Independent JPEG Group.

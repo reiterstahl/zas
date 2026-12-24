@@ -22,7 +22,7 @@ BrandingText "Zas ${VERSION}"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Zas"
 VIAddVersionKey "FileDescription" "Instalador de Zas"
-VIAddVersionKey "LegalCopyright" ""
+VIAddVersionKey "LegalCopyright" "GPL-3.0"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 
@@ -147,6 +147,7 @@ Section "Zas" S_ZAS
   SetOutPath "$INSTDIR"
   File "..\dist\zas.exe"
   File "..\dist\LICENCIAS.txt"
+  File "..\LICENSE"
   WriteUninstaller "$INSTDIR\Desinstalar.exe"
   CreateShortcut "$SMPROGRAMS\Zas.lnk" "$INSTDIR\zas.exe"
 
@@ -227,6 +228,7 @@ Section "Uninstall"
   ; Archivo por archivo: nunca se borra una carpeta con cosas ajenas adentro.
   Delete "$INSTDIR\zas.exe"
   Delete "$INSTDIR\LICENCIAS.txt"
+  Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\Desinstalar.exe"
   RMDir "$INSTDIR"
   !insertmacro AVISAR_AL_EXPLORADOR

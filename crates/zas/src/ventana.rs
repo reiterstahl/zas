@@ -1,8 +1,10 @@
 //! La ventana de Windows: crea, traduce mensajes en acciones y ofrece utilidades a `App`.
 
 use crate::app::{App, Mensaje, Opciones};
+use crate::menu::{self, Accion};
+use crate::preferencias::{self, AlAbrir, Aspecto, Lugar};
 use crate::tiempos::marcar;
-use crate::{apertura, dinamico};
+use crate::{apertura, dinamico, gdi};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -18,11 +20,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 use zas_nucleo::Cargador;
-use zas_nucleo::marca::TINTA;
 
 pub const T_ESPERA: usize = 1;
 pub const T_ROTULO: usize = 2;
 pub const T_CUADRO: usize = 3;
+pub const T_GPU: usize = 4;
 const WM_MENSAJE: u32 = WM_APP;
 /// `WS_CLIPCHILDREN`: lo que pinte la ventana no pisa el lienzo de la GPU.
 const ESTILO_VENTANA: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPEDWINDOW.0 | WS_CLIPCHILDREN.0);
@@ -33,9 +35,18 @@ static VENTANA: AtomicIsize = AtomicIsize::new(0);
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
     static RECIBIDOS: RefCell<Option<mpsc::Receiver<Mensaje>>> = const { RefCell::new(None) };
-    static ARRASTRE: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
+    static ARRASTRE: Cell<Option<Arrastre>> = const { Cell::new(None) };
     /// El borde de la ventana está siendo arrastrado: la foto se recarga al soltarlo.
     static REDIMENSIONANDO: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Qué se mueve con el botón apretado, y la última posición del ratón.
+#[derive(Clone, Copy)]
+enum Arrastre {
+    /// La foto ampliada, dentro de la ventana.
+    Foto(i32, i32),
+    /// La ventana entera, tomada desde cualquier parte. Hasta que el ratón no se aleja es un clic.
+    Ventana(i32, i32),
 }
 
 /// Entrega mensajes a la ventana desde cualquier hilo.
@@ -63,20 +74,24 @@ pub fn ejecutar() {
     marcar("inicio");
     let (pantalla, cursor) = pantalla_del_cursor();
     let opciones = leer_opciones(cursor);
+    // La bienvenida es siempre una ventana; las fotos, según lo elegido.
+    let completa = opciones.foto.is_some() && !opciones.en_ventana;
+    let lugar = if completa { None } else { preferencias::lugar().filter(alcanzable) };
     let (tx, rx) = mpsc::channel();
     let buzon = Buzon(tx);
     RECIBIDOS.set(Some(rx));
 
     // La foto empieza a cargar antes de crear la ventana.
     let avisar = buzon.clone();
-    let cargador = Cargador::nuevo(TINTA, move || avisar.enviar(Mensaje::FotoLista));
+    let cargador = Cargador::nuevo(move || avisar.enviar(Mensaje::FotoLista));
     if let Some(foto) = &opciones.foto {
-        let r = pantalla.rcMonitor;
-        let destino = ((r.right - r.left) as usize, (r.bottom - r.top) as usize);
-        cargador.pedir(vec![foto.clone()], destino);
+        let r = if completa { pantalla.rcMonitor } else { centrado(&pantalla.rcWork) };
+        let destino = lugar
+            .map_or(((r.right - r.left) as usize, (r.bottom - r.top) as usize), |l| l.interior);
+        cargador.pedir(vec![foto.clone()], destino, opciones.aspecto.color);
     }
 
-    let hwnd = match crear(&pantalla, opciones.foto.is_some()) {
+    let hwnd = match crear(&pantalla, completa, lugar) {
         Ok(h) => h,
         Err(e) => {
             let texto = HSTRING::from(format!("Zas no pudo abrir su ventana.\n\n{e}"));
@@ -103,13 +118,13 @@ pub fn ejecutar() {
 
 fn leer_opciones(cursor: POINT) -> Opciones {
     let mut o = Opciones::default();
-    let mut efecto = None;
+    let (mut efecto, mut medicion) = (None, false);
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
         match a.to_str() {
             Some("--pintor") => {
                 o.esperar_gpu = args.next().is_some_and(|p| p == "d3d11");
-                efecto = Some(Duration::ZERO); // son mediciones: nada de adornos
+                medicion = true;
             }
             Some("--efecto") => {
                 let ms = args.next().and_then(|v| v.to_str()?.parse().ok()).unwrap_or(0);
@@ -120,7 +135,12 @@ fn leer_opciones(cursor: POINT) -> Opciones {
             _ => o.foto = std::path::absolute(&a).ok().or(Some(a.into())),
         }
     }
-    let dura = efecto.or_else(|| dinamico::leer_efecto().then_some(apertura::DURACION));
+    if medicion {
+        return o; // como recién instalado: a pantalla completa, opaco y sin efecto
+    }
+    o.en_ventana = preferencias::abrir_en_ventana();
+    o.aspecto = preferencias::aspecto();
+    let dura = efecto.or_else(|| preferencias::efecto().then_some(apertura::DURACION));
     o.efecto = dura.filter(|d| !d.is_zero()).map(|d| (d, cursor));
     o
 }
@@ -136,24 +156,27 @@ fn pantalla_del_cursor() -> (MONITORINFO, POINT) {
     (info, p)
 }
 
-/// Con foto, ocupa la pantalla entera; sin foto, es una ventana común centrada.
-fn crear(pantalla: &MONITORINFO, completa: bool) -> Result<HWND> {
-    let r = if completa { pantalla.rcMonitor } else { centrado(&pantalla.rcWork) };
+/// A pantalla completa, o como ventana común en su último lugar; la primera vez, centrada.
+fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result<HWND> {
+    let r = match lugar {
+        _ if completa => pantalla.rcMonitor,
+        Some(l) => l.marco,
+        None => centrado(&pantalla.rcWork),
+    };
+    let mut estilo = if completa { ESTILO_COMPLETA } else { ESTILO_VENTANA };
+    if lugar.is_some_and(|l| l.maximizada) {
+        estilo |= WS_MAXIMIZE;
+    }
     unsafe {
         let modulo = GetModuleHandleW(None)?;
-        let icono = |lado| {
-            LoadImageW(Some(modulo.into()), PCWSTR(1 as _), IMAGE_ICON, lado, lado, LR_SHARED)
-                .map(|h| HICON(h.0))
-                .unwrap_or_default()
-        };
         let clase = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             style: CS_DBLCLKS,
             lpfnWndProc: Some(procedimiento),
             hInstance: modulo.into(),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
-            hIcon: icono(GetSystemMetrics(SM_CXICON)),
-            hIconSm: icono(GetSystemMetrics(SM_CXSMICON)),
+            hIcon: icono(SM_CXICON),
+            hIconSm: icono(SM_CXSMICON),
             lpszClassName: w!("Zas"),
             ..Default::default()
         };
@@ -162,7 +185,7 @@ fn crear(pantalla: &MONITORINFO, completa: bool) -> Result<HWND> {
             WS_EX_APPWINDOW,
             w!("Zas"),
             w!("Zas"),
-            if completa { ESTILO_COMPLETA } else { ESTILO_VENTANA },
+            estilo,
             r.left,
             r.top,
             r.right - r.left,
@@ -179,6 +202,16 @@ fn crear(pantalla: &MONITORINFO, completa: bool) -> Result<HWND> {
             _ = DwmSetWindowAttribute(hwnd, atributo, valor, size_of::<BOOL>() as u32);
         }
         Ok(hwnd)
+    }
+}
+
+fn icono(lado: SYSTEM_METRICS_INDEX) -> HICON {
+    unsafe {
+        let modulo = GetModuleHandleW(None).unwrap_or_default();
+        let lado = GetSystemMetrics(lado);
+        LoadImageW(Some(modulo.into()), PCWSTR(1 as _), IMAGE_ICON, lado, lado, LR_SHARED)
+            .map(|h| HICON(h.0))
+            .unwrap_or_default()
     }
 }
 
@@ -223,15 +256,14 @@ extern "system" fn procedimiento_lienzo(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
     }
 }
 
-/// Ventana lisa del color de la marca, invisible para el ratón, el teclado y la barra de tareas.
-pub fn crear_de_paso(r: &RECT) -> Result<HWND> {
+/// Ventana lisa, invisible para el ratón, el teclado y la barra de tareas.
+pub fn crear_de_paso(r: &RECT, color: [u8; 3]) -> Result<HWND> {
     unsafe {
         let modulo = GetModuleHandleW(None)?;
-        let [rojo, verde, azul] = TINTA.map(u32::from);
         let clase = WNDCLASSW {
             lpfnWndProc: Some(procedimiento_de_paso),
             hInstance: modulo.into(),
-            hbrBackground: CreateSolidBrush(COLORREF(azul << 16 | verde << 8 | rojo)),
+            hbrBackground: CreateSolidBrush(gdi::colorref(color)),
             lpszClassName: w!("ZasApertura"),
             ..Default::default()
         };
@@ -271,10 +303,30 @@ pub fn con_opacidad(hwnd: HWND, opacidad: u8) {
     unsafe { _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), opacidad, LWA_ALPHA) };
 }
 
-pub fn marco(hwnd: HWND) -> RECT {
-    let mut r = RECT::default();
-    unsafe { _ = GetWindowRect(hwnd, &mut r) };
-    r
+/// La ventana sin sus bordes, en coordenadas de pantalla.
+pub fn interior(hwnd: HWND) -> RECT {
+    let (ancho, alto) = tamano(hwnd);
+    let mut p = POINT::default();
+    unsafe { _ = ClientToScreen(hwnd, &mut p) };
+    RECT { left: p.x, top: p.y, right: p.x + ancho as i32, bottom: p.y + alto as i32 }
+}
+
+/// Hace que Windows respete la opacidad de cada píxel en vez de dar la ventana por opaca.
+pub fn transparentar(hwnd: HWND, si: bool) {
+    unsafe {
+        // Una región vacía: solo interesa la transparencia, sin desenfoque.
+        let region = CreateRectRgn(0, 0, -1, -1);
+        let pedido = DWM_BLURBEHIND {
+            dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+            fEnable: si.into(),
+            hRgnBlur: region,
+            fTransitionOnMaximized: false.into(),
+        };
+        if let Err(e) = DwmEnableBlurBehindWindow(hwnd, &pedido) {
+            registrar(&format!("sin transparencia: {e}"));
+        }
+        _ = DeleteObject(region.into());
+    }
 }
 
 pub fn acomodar_lienzo(lienzo: HWND, (ancho, alto): (usize, usize)) {
@@ -317,8 +369,13 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             Some(())
         }
         WM_PAINT => {
-            unsafe { _ = ValidateRect(Some(hwnd), None) };
-            con_app(App::pintar)
+            // Sin región pendiente, es un cuadro que pidió `repintar_sin_borrar`.
+            let borrada = unsafe {
+                let r = GetUpdateRect(hwnd, None, false).as_bool();
+                _ = ValidateRect(Some(hwnd), None);
+                r
+            };
+            con_app(|a| a.repintar(borrada))
         }
         WM_TIMER => {
             unsafe { _ = KillTimer(Some(hwnd), wp.0) };
@@ -338,26 +395,34 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_LBUTTONDOWN => {
             if con_app(|a| a.arrastrable()) == Some(true) {
-                ARRASTRE.set(Some(punto));
+                ARRASTRE.set(Some(Arrastre::Foto(punto.0, punto.1)));
                 unsafe { SetCapture(hwnd) };
+            } else if !a_pantalla_completa(hwnd) {
+                ARRASTRE.set(Some(Arrastre::Ventana(punto.0, punto.1)));
             }
             Some(())
         }
         WM_MOUSEMOVE => {
-            if let Some(antes) = ARRASTRE.get() {
-                ARRASTRE.set(Some(punto));
-                con_app(|a| a.arrastrar(punto.0 - antes.0, punto.1 - antes.1));
+            match ARRASTRE.get() {
+                Some(Arrastre::Foto(x, y)) => {
+                    ARRASTRE.set(Some(Arrastre::Foto(punto.0, punto.1)));
+                    con_app(|a| a.arrastrar(punto.0 - x, punto.1 - y));
+                }
+                Some(Arrastre::Ventana(x, y)) => llevar_ventana(hwnd, (x, y), punto, wp),
+                None => {}
             }
             Some(())
         }
         WM_LBUTTONUP => {
-            if ARRASTRE.take().is_some() {
+            let arrastre = ARRASTRE.take();
+            if let Some(Arrastre::Foto(..)) = arrastre {
                 unsafe { _ = ReleaseCapture() };
             } else if con_app(|a| a.en_bienvenida()) == Some(true) {
                 elegir(hwnd);
             }
             Some(())
         }
+        WM_CONTEXTMENU => abrir_menu(hwnd, punto),
         WM_CAPTURECHANGED => {
             ARRASTRE.set(None);
             Some(())
@@ -389,6 +454,7 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             Some(())
         }
         WM_DESTROY => {
+            recordar_lugar(hwnd);
             terminar();
             Some(())
         }
@@ -410,7 +476,7 @@ fn tecla(hwnd: HWND, vk: VIRTUAL_KEY, repetida: bool) -> Option<()> {
         }
         VK_F | VK_F11 if !repetida => {
             alternar_pantalla_completa(hwnd);
-            con_app(|a| a.cambiar_tamano(true))
+            Some(())
         }
         VK_RIGHT | VK_NEXT | VK_SPACE => con_app(|a| a.mover(1, repetida)),
         VK_LEFT | VK_PRIOR | VK_BACK => con_app(|a| a.mover(-1, repetida)),
@@ -436,26 +502,162 @@ fn elegir(hwnd: HWND) {
     }
 }
 
+fn a_pantalla_completa(hwnd: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_POPUP.0 != 0 }
+}
+
 fn alternar_pantalla_completa(hwnd: HWND) {
+    let completa = a_pantalla_completa(hwnd);
+    recordar_lugar(hwnd);
+    if con_app(|a| a.en_bienvenida()) == Some(false) {
+        preferencias::guardar_modo_ventana(completa);
+    }
     unsafe {
-        let mut info =
-            MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        _ = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info);
-        let estilo = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
-        let completa = estilo & WS_POPUP.0 != 0;
+        let pantalla = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let info = datos(pantalla);
         // Una ventana maximizada conserva ese estado: se quita para que el tamaño sea el pedido.
-        if !completa && estilo & WS_MAXIMIZE.0 != 0 {
+        if !completa && IsZoomed(hwnd).as_bool() {
             _ = ShowWindow(hwnd, SW_RESTORE);
         }
-        let (estilo, r) = if completa {
-            (ESTILO_VENTANA, centrado(&info.rcWork))
-        } else {
-            (ESTILO_COMPLETA, info.rcMonitor)
+        // Vuelve a su último lugar, salvo que sea en otra pantalla.
+        let lugar = preferencias::lugar().filter(alcanzable).filter(|l| {
+            completa && MonitorFromRect(&l.marco, MONITOR_DEFAULTTONEAREST) == pantalla
+        });
+        let (estilo, r) = match lugar {
+            _ if !completa => (ESTILO_COMPLETA, info.rcMonitor),
+            Some(l) => (ESTILO_VENTANA, l.marco),
+            None => (ESTILO_VENTANA, centrado(&info.rcWork)),
         };
         SetWindowLongPtrW(hwnd, GWL_STYLE, (estilo | WS_VISIBLE).0 as isize);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         _ = SetWindowPos(hwnd, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_FRAMECHANGED);
+        if completa {
+            // Nació sin barra de título: al agregarla, Windows no busca el icono por su cuenta.
+            for (cual, lado) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+                let (cual, icono) = (WPARAM(cual as usize), LPARAM(icono(lado).0 as isize));
+                SendMessageW(hwnd, WM_SETICON, Some(cual), Some(icono));
+            }
+        }
+        if lugar.is_some_and(|l| l.maximizada) {
+            _ = ShowWindow(hwnd, SW_MAXIMIZE);
+        }
     }
+    con_app(|a| a.cambiar_tamano(true));
+}
+
+fn datos(pantalla: HMONITOR) -> MONITORINFO {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { _ = GetMonitorInfoW(pantalla, &mut info) };
+    info
+}
+
+/// ¿Se puede agarrar la ventana en ese lugar? El monitor donde estaba puede ya no existir.
+fn alcanzable(l: &Lugar) -> bool {
+    let m = l.marco;
+    let barra = RECT { left: m.left + 40, top: m.top, right: m.right - 40, bottom: m.top + 24 };
+    unsafe { !MonitorFromRect(&barra, MONITOR_DEFAULTTONULL).is_invalid() }
+}
+
+/// Guarda dónde está la ventana, para la próxima vez. A pantalla completa no hay nada que guardar.
+fn recordar_lugar(hwnd: HWND) {
+    unsafe {
+        if a_pantalla_completa(hwnd) || IsIconic(hwnd).as_bool() {
+            return;
+        }
+        let maximizada = IsZoomed(hwnd).as_bool();
+        let mut marco = RECT::default();
+        if maximizada {
+            let mut p = WINDOWPLACEMENT {
+                length: size_of::<WINDOWPLACEMENT>() as u32,
+                ..Default::default()
+            };
+            if GetWindowPlacement(hwnd, &mut p).is_err() {
+                return;
+            }
+            // Viene contado desde el área de trabajo, no desde la pantalla.
+            let info = datos(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+            let dx = info.rcWork.left - info.rcMonitor.left;
+            let dy = info.rcWork.top - info.rcMonitor.top;
+            let n = p.rcNormalPosition;
+            marco = RECT {
+                left: n.left + dx,
+                top: n.top + dy,
+                right: n.right + dx,
+                bottom: n.bottom + dy,
+            };
+        } else if GetWindowRect(hwnd, &mut marco).is_err() {
+            return;
+        }
+        preferencias::guardar_lugar(&Lugar { marco, maximizada, interior: tamano(hwnd) });
+    }
+}
+
+/// Cuando el ratón se aleja lo suficiente, Windows sigue como si se tomara la barra de título.
+fn llevar_ventana(hwnd: HWND, antes: (i32, i32), ahora: (i32, i32), botones: WPARAM) {
+    const BOTON_IZQUIERDO: usize = 1; // MK_LBUTTON
+    unsafe {
+        if botones.0 & BOTON_IZQUIERDO == 0 {
+            return ARRASTRE.set(None); // se soltó fuera de la ventana
+        }
+        let lejos = (ahora.0 - antes.0).abs() >= GetSystemMetrics(SM_CXDRAG)
+            || (ahora.1 - antes.1).abs() >= GetSystemMetrics(SM_CYDRAG);
+        if lejos {
+            ARRASTRE.set(None);
+            let mut p = POINT { x: antes.0, y: antes.1 };
+            _ = ClientToScreen(hwnd, &mut p);
+            let donde = LPARAM(((p.y as u16 as isize) << 16) | p.x as u16 as isize);
+            _ = ReleaseCapture();
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, Some(WPARAM(HTCAPTION as usize)), Some(donde));
+        }
+    }
+}
+
+/// `punto` está en coordenadas de pantalla, o es (-1, -1) si se pidió con el teclado.
+fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
+    let r = interior(hwnd);
+    let mut p = POINT { x: punto.0, y: punto.1 };
+    if punto == (-1, -1) {
+        p = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+    } else if p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom {
+        return None; // la barra de título tiene su propio menú
+    }
+    let aspecto = con_app(|a| a.aspecto())?;
+    let estado = menu::Estado {
+        completa: a_pantalla_completa(hwnd),
+        efecto: preferencias::efecto(),
+        aspecto,
+        al_abrir: preferencias::al_abrir(),
+    };
+    let cambiar = |nuevo: Aspecto| con_app(|a| a.cambiar_aspecto(nuevo));
+    match menu::elegir(hwnd, p, &estado) {
+        Some(Accion::AlternarVentana) => alternar_pantalla_completa(hwnd),
+        Some(Accion::AbrirOtra) => elegir(hwnd),
+        Some(Accion::AlternarEfecto) => _ = con_app(App::alternar_efecto),
+        Some(Accion::Transparencia(transparencia)) => {
+            _ = cambiar(Aspecto { transparencia, ..aspecto });
+        }
+        Some(Accion::Color(color)) => _ = cambiar(Aspecto { color, ..aspecto }),
+        Some(Accion::OtroColor) => {
+            if let Some(color) = dinamico::elegir_color(hwnd, aspecto.color) {
+                cambiar(Aspecto { color, ..aspecto });
+            }
+        }
+        Some(Accion::AlAbrir(m)) => {
+            let texto = match m {
+                _ if !preferencias::guardar_al_abrir(m) => "No se pudo guardar la preferencia",
+                AlAbrir::Ultima => "Las fotos se abrirán como la última vez",
+                AlAbrir::Completa => "Las fotos se abrirán a pantalla completa",
+                AlAbrir::Ventana => "Las fotos se abrirán en ventana",
+            };
+            con_app(|a| {
+                a.rotular(texto.into());
+                a.pintar();
+            });
+        }
+        Some(Accion::Cerrar) => destruir(hwnd),
+        None => {}
+    }
+    Some(())
 }
 
 // --- Utilidades para App -----------------------------------------------------------------------
@@ -472,13 +674,20 @@ pub fn densidad(hwnd: HWND) -> f32 {
 
 pub fn mostrar(hwnd: HWND) {
     unsafe {
-        _ = ShowWindow(hwnd, SW_SHOW);
+        // El Explorador pide «normal» para la primera ventana, y eso desharía la maximizada.
+        let como = if IsZoomed(hwnd).as_bool() { SW_SHOWMAXIMIZED } else { SW_SHOW };
+        _ = ShowWindow(hwnd, como);
         _ = SetForegroundWindow(hwnd);
     }
 }
 
 pub fn repintar(hwnd: HWND) {
     unsafe { _ = InvalidateRect(Some(hwnd), None, false) };
+}
+
+/// Pide un cuadro nuevo sin dar por perdido lo que ya hay en la ventana.
+pub fn repintar_sin_borrar(hwnd: HWND) {
+    unsafe { _ = RedrawWindow(Some(hwnd), None, None, RDW_INTERNALPAINT) };
 }
 
 /// Dispara una sola vez; volver a llamarlo reinicia la cuenta.

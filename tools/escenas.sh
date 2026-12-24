@@ -115,6 +115,38 @@ apertura() {
   cierra; echo LISTO
 }
 
+# Posición y tamaño de la ventana de Zas, tal como los ve X11.
+marco() { xdotool search --name 'Zas$' getwindowgeometry 2>/dev/null | tr -d '\n' | sed 's/Window [0-9]*//'; }
+
+# Con un programa recién cerrado, Wine apaga su servidor y lo que se abra ahí puede no aparecer.
+reabre() { sleep 4; }
+ventana() {
+  preparar_carpeta; local antes despues
+  (wine zas.exe 'Z:\tmp\fotos\foto 1.jpg' &)
+  espera_titulo 'foto 1.jpg - Zas'; espera_blanco 'aviso del primer uso' 560 1000 800x60; sleep 2
+  tecla f; sleep 1; foto ventana-1; antes=$(marco)
+  espera_color 'fondo detrás de la ventana' 20 20 000000
+  xdotool mousemove 960 540 mousedown 1; sleep .2
+  for i in 1 2 3 4 5 6; do xdotool mousemove $((960 + 30 * i)) $((540 + 15 * i)); sleep .05; done
+  xdotool mouseup 1; sleep .5; despues=$(marco); foto ventana-movida
+  [ "$antes" != "$despues" ] || echo "FALLA: no se movió: $antes"
+  cierra; valor modo 'HKCU\Software\Zas' ModoVentana 0x1
+  reabre; (wine zas.exe 'Z:\tmp\fotos\foto 1.jpg' &)
+  espera_titulo 'foto 1.jpg - Zas'; sleep 2
+  [ "$(marco)" = "$despues" ] || echo "FALLA: reabrió en $(marco) y estaba en $despues"
+  # El menú: cuarta opción, color del fondo, blanco.
+  xdotool mousemove 960 540 click 3; foto ventana-menu
+  tecla Down; tecla Down; tecla Down; tecla Down; tecla Right; foto ventana-submenu 0.4
+  tecla Down; tecla Down; tecla Down; tecla Return; sleep 1; foto ventana-blanca
+  valor color 'HKCU\Software\Zas' ColorFondo 0xffffff
+  tecla f; sleep 1; espera_color 'fondo blanco' 20 540 ffffff
+  cierra; valor modo 'HKCU\Software\Zas' ModoVentana 0x0
+  wine reg add 'HKCU\Software\Zas' /v Transparencia /t REG_DWORD /d 40 /f >/dev/null 2>&1
+  reabre; (wine zas.exe 'Z:\tmp\fotos\foto 1.jpg' &) # Wine no tiene compositor: opaca, pero anda
+  espera_titulo 'foto 1.jpg - Zas'; sleep 2; espera_color 'sin compositor' 960 540 200001
+  cierra; echo LISTO
+}
+
 # Comprueba un valor del registro; «-» es el valor por defecto de la clave.
 valor() {
   local v; [ "$3" = - ] && v=(/ve) || v=(/v "$3")

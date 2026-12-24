@@ -2,16 +2,15 @@
 
 use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::*;
-use zas_nucleo::{Mapa, marca::TINTA};
+use zas_nucleo::Mapa;
 
-pub fn pintar(hwnd: HWND, (ancho, alto): (usize, usize), mapa: Option<&Mapa>) {
+pub fn pintar(hwnd: HWND, (ancho, alto): (usize, usize), mapa: Option<&Mapa>, color: [u8; 3]) {
     let (ancho, alto) = (ancho as i32, alto as i32);
     let (w, h) = mapa.map_or((0, 0), |m| (m.ancho as i32, m.alto as i32));
     let (x, y) = ((ancho - w) / 2, (alto - h) / 2);
     unsafe {
         let dc = GetDC(Some(hwnd));
-        let [r, g, b] = TINTA.map(u32::from);
-        let pincel = CreateSolidBrush(COLORREF(b << 16 | g << 8 | r));
+        let pincel = CreateSolidBrush(colorref(color));
         // Solo las barras: rellenar todo y pintar encima se vería como un parpadeo.
         for barra in [
             RECT { left: 0, top: 0, right: ancho, bottom: y },
@@ -40,6 +39,21 @@ pub fn pintar(hwnd: HWND, (ancho, alto): (usize, usize), mapa: Option<&Mapa>) {
                 DIB_RGB_COLORS,
             );
         }
+        ReleaseDC(Some(hwnd), dc);
+    }
+}
+
+pub fn colorref(color: [u8; 3]) -> COLORREF {
+    let [r, g, b] = color.map(u32::from);
+    COLORREF(b << 16 | g << 8 | r)
+}
+
+/// Deja la ventana sin nada pintado. Con la transparencia encendida, el negro de GDI es un hueco.
+pub fn vaciar(hwnd: HWND, (ancho, alto): (usize, usize)) {
+    unsafe {
+        let dc = GetDC(Some(hwnd));
+        let todo = RECT { left: 0, top: 0, right: ancho as i32, bottom: alto as i32 };
+        FillRect(dc, &todo, HBRUSH(GetStockObject(BLACK_BRUSH).0));
         ReleaseDC(Some(hwnd), dc);
     }
 }

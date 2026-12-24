@@ -1,0 +1,42 @@
+# Compila con el mismo guion de siempre y usa el resultado en un Windows real, donde sí hay
+# compositor: el efecto de apertura y el fondo traslúcido no se pueden probar en Wine.
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: ["prueba-windows/**"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/compilar.sh --pruebas
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zas
+          path: dist/
+          retention-days: 7
+  probar:
+    needs: compilar
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: zas
+          path: dist
+      - shell: powershell
+        run: ./tools/probar-windows.ps1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: capturas/
+          retention-days: 7

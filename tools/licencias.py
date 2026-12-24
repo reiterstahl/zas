@@ -13,7 +13,9 @@ arbol = subprocess.run(
 ).stdout
 paquetes = sorted({linea.replace(" (*)", "") for linea in arbol.splitlines() if linea})
 
-partes = ["Zas incluye las siguientes bibliotecas de código abierto.\n"
+partes = ["Zas es software libre, bajo la licencia GPL-3.0 (ver LICENSE).\n"
+          "Zas is free software under the GPL-3.0 license (see LICENSE).\n",
+          "Zas incluye las siguientes bibliotecas de código abierto.\n"
           "Zas includes the following open source libraries.\n"]
 textos: dict[str, list[str]] = {}
 for p in paquetes:

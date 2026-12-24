@@ -13,7 +13,7 @@ Decir «el más rápido» sin números no vale. Por eso Zas trae su propio medid
 - La primera corrida va aparte, porque puede incluir la carga del programa desde el disco.
 - La foto se lee antes, así que todos la encuentran en la caché de Windows.
 - Entre corridas cierra el proceso que abrió. Si un visor ya estaba abierto, lo omite.
-- Zas se mide sin el efecto de apertura.
+- Zas se mide con sus opciones de fábrica: a pantalla completa, con fondo opaco y sin efecto de apertura.
 
 Las fotos se generan en el momento y siempre son iguales: 24 MP por defecto; con `--completo`, también 12 y 45 MP.
 

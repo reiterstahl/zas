@@ -12,11 +12,17 @@ mod apertura;
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
+mod compositor;
+#[cfg(windows)]
 mod dinamico;
 #[cfg(windows)]
 mod gdi;
 #[cfg(windows)]
 mod gpu;
+#[cfg(windows)]
+mod menu;
+#[cfg(windows)]
+mod preferencias;
 #[cfg(windows)]
 mod tiempos;
 #[cfg(windows)]

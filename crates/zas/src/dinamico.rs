@@ -1,5 +1,6 @@
 //! Funciones de Windows que se cargan recién al usarlas, para no demorar la primera foto.
 
+use crate::gdi;
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
@@ -7,15 +8,16 @@ use windows::Win32::Foundation::{HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::{D2D1_CREATION_PROPERTIES, ID2D1Device};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_FEATURE_LEVEL};
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::IDCompositionDevice;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::Dialogs::*;
 use windows::core::{BOOL, Error, GUID, HRESULT, Interface, PCSTR, PCWSTR, PWSTR, Result, s, w};
 
-type Funcion = unsafe extern "system" fn() -> isize;
+pub type Funcion = unsafe extern "system" fn() -> isize;
 
-fn funcion(dll: PCWSTR, nombre: PCSTR) -> Result<Funcion> {
+pub fn funcion(dll: PCWSTR, nombre: PCSTR) -> Result<Funcion> {
     unsafe {
         // Solo desde System32: una DLL plantada junto a las fotos no se carga nunca.
         let dll = LoadLibraryExW(dll, None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
@@ -70,6 +72,20 @@ pub fn dispositivo_d2d(dxgi: &IDXGIDevice) -> Result<ID2D1Device> {
     d.ok_or_else(Error::empty)
 }
 
+pub fn compositor(dxgi: &IDXGIDevice) -> Result<IDCompositionDevice> {
+    type F = unsafe extern "system" fn(
+        *mut c_void,
+        *const GUID,
+        *mut Option<IDCompositionDevice>,
+    ) -> HRESULT;
+    let mut d = None;
+    unsafe {
+        let f: F = std::mem::transmute(funcion(w!("dcomp.dll"), s!("DCompositionCreateDevice"))?);
+        f(dxgi.as_raw(), &IDCompositionDevice::IID, &mut d).ok()?;
+    }
+    d.ok_or_else(Error::empty)
+}
+
 pub fn fabrica_de_texto() -> Result<IDWriteFactory> {
     type F = unsafe extern "system" fn(
         DWRITE_FACTORY_TYPE,
@@ -108,6 +124,27 @@ pub fn archivo_soltado(hdrop: *mut c_void) -> Option<PathBuf> {
     }
 }
 
+/// Diálogo de Windows para elegir un color. `None` si se cancela.
+pub fn elegir_color(hwnd: HWND, actual: [u8; 3]) -> Option<[u8; 3]> {
+    type F = unsafe extern "system" fn(*mut CHOOSECOLORW) -> BOOL;
+    let mut propios = [gdi::colorref(actual); 16];
+    let mut c = CHOOSECOLORW {
+        lStructSize: size_of::<CHOOSECOLORW>() as u32,
+        hwndOwner: hwnd,
+        rgbResult: gdi::colorref(actual),
+        lpCustColors: propios.as_mut_ptr(),
+        Flags: CC_RGBINIT | CC_FULLOPEN,
+        ..Default::default()
+    };
+    unsafe {
+        let f: F = std::mem::transmute(funcion(w!("comdlg32.dll"), s!("ChooseColorW")).ok()?);
+        f(&mut c).as_bool().then(|| {
+            let [r, g, b, _] = c.rgbResult.0.to_le_bytes();
+            [r, g, b]
+        })
+    }
+}
+
 /// Diálogo de Windows para elegir una imagen. `None` si se cancela.
 pub fn elegir_archivo(hwnd: HWND) -> Option<PathBuf> {
     type F = unsafe extern "system" fn(*mut OPENFILENAMEW) -> BOOL;
@@ -133,31 +170,4 @@ pub fn elegir_archivo(hwnd: HWND) -> Option<PathBuf> {
     }
     let n = ruta.iter().position(|&c| c == 0)?;
     Some(OsString::from_wide(&ruta[..n]).into())
-}
-
-const CLAVE: PCWSTR = w!("Software\\Zas");
-const EFECTO: PCWSTR = w!("EfectoApertura");
-const HKCU: isize = 0x8000_0001_u32 as i32 as isize;
-
-/// Preferencia del efecto de apertura. Apagada mientras nadie la encienda.
-pub fn leer_efecto() -> bool {
-    type F =
-        unsafe extern "system" fn(isize, PCWSTR, PCWSTR, u32, *mut u32, *mut u32, *mut u32) -> u32;
-    const SOLO_DWORD: u32 = 0x10;
-    // kernelbase ya está cargada en todo proceso; advapi32 no.
-    let Ok(f) = funcion(w!("kernelbase.dll"), s!("RegGetValueW")) else { return false };
-    let (mut valor, mut largo) = (0u32, 4u32);
-    unsafe {
-        let f: F = std::mem::transmute(f);
-        let nulo = std::ptr::null_mut();
-        f(HKCU, CLAVE, EFECTO, SOLO_DWORD, nulo, &mut valor, &mut largo) == 0 && valor != 0
-    }
-}
-
-pub fn guardar_efecto(si: bool) -> bool {
-    type F = unsafe extern "system" fn(isize, PCWSTR, PCWSTR, u32, *const u32, u32) -> u32;
-    const REG_DWORD: u32 = 4;
-    let Ok(f) = funcion(w!("advapi32.dll"), s!("RegSetKeyValueW")) else { return false };
-    let f: F = unsafe { std::mem::transmute(f) };
-    unsafe { f(HKCU, CLAVE, EFECTO, REG_DWORD, &(si as u32), 4) == 0 }
 }

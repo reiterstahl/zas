@@ -13,7 +13,7 @@ Claiming to be the fastest means nothing without numbers. Zas ships its own benc
 - The first run is reported separately, since it may include loading the program from disk.
 - The photo is read beforehand, so every viewer finds it in the Windows cache.
 - Between runs, the tool closes the process it opened. Viewers that were already open are skipped.
-- Zas is measured with its opening effect turned off.
+- Zas is measured with its default options: full screen, opaque background and no opening effect.
 
 The photos are generated on the spot and are always identical: 24 MP by default, plus 12 and 45 MP with `--completo`.
 

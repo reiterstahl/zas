@@ -74,11 +74,13 @@ espera_alternancia() {
 
 formatos() {
   mkdir -p /tmp/f; cp /tools/muestras/* /tmp/f/
-  # Orden de la carpeta: girada.avif, girada.heic, mueve.gif, mueve.webp, nada.avif, p3.avif, p3.heic, p3.jpg
+  # Orden de la carpeta: girada.avif, girada.heic, mueve.gif, mueve.webp, nada.png, p3.avif, p3.heic, p3.jpg
   (wine zas.exe 'Z:\tmp\f\mueve.gif' &)
   espera_titulo 'mueve.gif - Zas'; sleep 2; espera_alternancia gif
   tecla Right; espera_titulo 'mueve.webp - Zas'; espera_alternancia webp
   tecla 1; espera_alternancia 'webp con zoom'; tecla 0
+  # Gris con perfil, transparente a la izquierda: el fondo no puede cambiar de color.
+  tecla Right; espera_titulo 'nada.png - Zas'; espera_color 'gris, fondo' 860 540 16181d; espera_color 'gris, foto' 1060 540 808080
   tecla End; espera_titulo 'p3.jpg - Zas'; sleep 0.5; foto formatos-p3
   local c; c=$(color 960 540); case $c in d[012]9[2345]5[abcd]) ;; *) echo "FALLA: perfil P3: $c" ;; esac
   # Wine no trae los códecs: tiene que decir cuáles faltan.

@@ -95,11 +95,13 @@ formatos() {
 vaiven() {
   mkdir -p /tmp/v; cd /tmp/v
   # Rayas de un píxel: solo a escala real se ven blancas y negras; reducidas son grises.
-  convert -size 6000x4000 tile:<(convert -size 1x1 xc:black xc:white +append png:-) -depth 8 a.png
+  convert -size 1x1 xc:black xc:white +append raya.png
+  convert -size 6000x4000 tile:raya.png -depth 8 PNG24:a.png; rm raya.png
   convert -size 6000x4000 xc:'#0000ff' -depth 8 PNG24:b.png
   cd /tmp; (wine zas.exe 'Z:\tmp\v\a.png' &)
-  espera_titulo 'a.png - Zas'; sleep 2.5
   local i j par
+  for i in $(seq 200); do [ -n "$(titulo)" ] && break; sleep 0.1; done # Wine tarda con 24 MP
+  espera_titulo 'a.png - Zas'; sleep 2.5
   for i in 1 2 3 4 5; do
     xdotool key --clearmodifiers --delay $((i * 15)) 1 Right Left 1 Right Left
     espera_titulo 'a.png - Zas'; tecla 1

@@ -44,6 +44,7 @@ Measured on December 24, 2026, on one PC: Windows 11, Ryzen 9 9900X, 3840×2160 
 
 **Read them with care:**
 
+- **All the times are inflated.** After publishing, we found that ASUS GPU Tweak III, installed on that PC, loads itself into every one of these viewers. It delayed Zas by more than 100 ms. All eight ran under the same conditions, but we will measure again without it.
 - It is a single PC and seven other viewers. FastStone, Honeyview, the Windows Photos app and others are still missing.
 - Zas ran with its default settings. The see-through background and the opening effect wait for the graphics card: when made to wait for it, Zas took 413 to 422 ms.
 - We make Zas and we ran the test. The tool is included with the portable version, so you can check it on your own PC.

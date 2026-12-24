@@ -44,6 +44,7 @@ Medido el 24 de diciembre de 2026 en una sola PC: Windows 11, Ryzen 9 9900X, 384
 
 **Para leerlos con cuidado:**
 
+- **Todos los tiempos están inflados.** Después de publicar encontramos que ASUS GPU Tweak III, instalado en esa PC, se carga dentro de cada uno de estos visores. A Zas lo demoraba más de 100 ms. Los ocho corrieron en las mismas condiciones, pero vamos a volver a medir sin él.
 - Es una sola PC y siete visores más. Todavía faltan FastStone, Honeyview, la app Fotos de Windows y otros.
 - Zas se midió con sus opciones de fábrica. El fondo traslúcido y el efecto de apertura esperan a la tarjeta gráfica: obligado a esperarla, Zas tardó entre 413 y 422 ms.
 - Nosotros hacemos Zas y nosotros hicimos la prueba. El medidor viene con la versión portable, así que podés comprobarlo en tu PC.

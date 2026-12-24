@@ -9,6 +9,10 @@
 
 A simple image viewer for Windows with one obsession: showing your photo *now*.
 
+**[⬇ Download Zas 0.4.1 beta for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v0.4.1-beta/Instalar-Zas-0.4.1.exe)**
+
+[Portable version](https://github.com/reiterstahl/zas/releases/download/v0.4.1-beta/Zas-portable-0.4.1.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+
 **English** · [Español](README.es.md)
 
 </div>

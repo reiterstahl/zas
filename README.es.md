@@ -9,6 +9,10 @@
 
 Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto aparezca *ya*.
 
+**[⬇ Descargar Zas 0.4.1 beta para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v0.4.1-beta/Instalar-Zas-0.4.1.exe)**
+
+[Versión portable](https://github.com/reiterstahl/zas/releases/download/v0.4.1-beta/Zas-portable-0.4.1.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+
 [English](README.md) · **Español**
 
 </div>

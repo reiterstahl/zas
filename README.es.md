@@ -9,9 +9,9 @@
 
 Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto aparezca *ya*.
 
-**[⬇ Descargar Zas 0.4.2 beta para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v0.4.2-beta/Instalar-Zas-0.4.2.exe)**
+**[⬇ Descargar Zas 0.4.3 beta para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v0.4.3-beta/Instalar-Zas-0.4.3.exe)**
 
-[Versión portable](https://github.com/reiterstahl/zas/releases/download/v0.4.2-beta/Zas-portable-0.4.2.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+[Versión portable](https://github.com/reiterstahl/zas/releases/download/v0.4.3-beta/Zas-portable-0.4.3.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
@@ -31,25 +31,31 @@ Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Me
 
 | Visor | 12 MP | 24 MP | 45 MP |
 |---|---:|---:|---:|
-| **Zas 0.4.2** | **72** | **74** | **77** |
-| IrfanView 4.73 | 283 | 280 | 399 |
-| JPEGView 1.3.46 | 217 | 292 | 448 |
-| QuickView 6.59.2.1 | 294 | 292 | 439 |
-| qView 7.1 | 303 | 393 | 559 |
-| nomacs 3.22.6 | 367 | 419 | 585 |
-| ImageGlass 10.1.0.1221 | 522 | 493 | 445 |
-| XnView MP 1.12.4 | 498 | 514 | 635 |
+| **Zas 0.4.3** | **57** | **68** | **71** |
+| Zas, con fondo traslúcido | 95 | 90 | 94 |
+| Zas, con efecto de apertura | 105 | 110 | 106 |
+| Honeyview 5.53 | 228 | 258 | 291 |
+| IrfanView 4.73 | 226 | 265 | 339 |
+| JPEGView 1.3.46 | 185 | 279 | 425 |
+| QuickView 6.59.2.1 | 268 | 282 | 415 |
+| qView 7.1 | 282 | 357 | 524 |
+| nomacs 3.22.6 | 326 | 392 | 556 |
+| ImageGlass 10.1.0.1221 | 437 | 427 | 438 |
+| FastStone 8.5 | 331 | 435 | 462 |
+| XnView MP 1.12.4 | 444 | 502 | 576 |
+| Fotos de Windows 2608.1401.21.0 | 740 | 715 | 722 |
 
-Medido el 24 de diciembre de 2026 en una sola PC: Windows 11, Ryzen 9 9900X, GeForce RTX 4070 Ti SUPER, 3840×2160 a 240 Hz. Cada número es la mediana de 10 aperturas de un JPEG que ya estaba en la caché de archivos de Windows. [Todas las mediciones](docs/resultados/2026-12-24-zas-0.4.2.csv) · [Cómo se mide](docs/medicion.es.md)
+Medido el 24 de diciembre de 2026 en una sola PC: Windows 11, Ryzen 9 9900X, GeForce RTX 4070 Ti SUPER, 3840×2160 a 240 Hz. Cada número es la mediana de 10 aperturas de un JPEG que ya estaba en la caché de archivos de Windows. [Todas las mediciones](docs/resultados/2026-12-24-zas-0.4.3.csv) · [Cómo se mide](docs/medicion.es.md)
 
 **Para leerlos con cuidado:**
 
-- Es una sola PC y siete visores más. Todavía faltan FastStone, Honeyview, la app Fotos de Windows y otros.
-- Zas se midió con sus opciones de fábrica. El fondo traslúcido y el efecto de apertura esperan a la tarjeta gráfica: obligado a esperarla, Zas tardó entre 272 y 291 ms, más o menos lo mismo que los visores que le siguen.
-- Esa PC usa MacType y Windhawk, que se cargan dentro de todos estos visores, Zas incluido, y pueden sumarles algo de tiempo a todos.
+- Es una sola PC, y potente, y diez visores más. Hay otros visores, y computadoras más modestas.
+- Con el efecto de apertura, el tiempo termina cuando la foto ya es lo bastante grande para reconocerla, mientras todavía crece. El efecto completo dura unos 0,2 segundos.
+- Todos los programas arrancan de cero, también Fotos de Windows, que puede abrir más rápido si Windows ya la tiene en memoria.
+- Esa PC usa MacType y Windhawk, que se cargan dentro de otros programas, Zas incluido, y pueden sumarles algo de tiempo.
 - Nosotros hacemos Zas y nosotros hicimos la prueba. El medidor viene con la versión portable, así que podés comprobarlo en tu PC.
 
-En una [corrida anterior con Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv), todos los visores tardaron más porque ASUS GPU Tweak III se cargaba dentro de ellos. Para esta lo cerramos.
+Corridas anteriores: [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) y [Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv). En la de la 0.4.1, ASUS GPU Tweak III se cargaba dentro de todos los visores y alargó todos los tiempos.
 
 ## La consigna
 
@@ -76,7 +82,7 @@ En una [corrida anterior con Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv
 
 ## Estado
 
-**Beta:** versión 0.4.2. Ya sirve para usarlo todos los días y cada versión publicada se prueba en un Windows real, pero puede tener detalles por pulir. Si encontrás alguno, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
+**Beta:** versión 0.4.3. Ya sirve para usarlo todos los días y cada versión publicada se prueba en un Windows real, pero puede tener detalles por pulir. Si encontrás alguno, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
 
 El visor y el instalador siguen el idioma de Windows: español, o inglés para cualquier otro. También se elige desde el menú.
 
@@ -84,11 +90,11 @@ El visor y el instalador siguen el idioma de Windows: español, o inglés para c
 
 Necesita Windows 10 o posterior, de 64 bits.
 
-1. Descargá `Instalar-Zas-0.4.2.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
+1. Descargá `Instalar-Zas-0.4.3.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
-El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-0.4.2.zip`: descomprimila y soltá una foto sobre `zas.exe`.
+El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-0.4.3.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
 ### HEIC y AVIF
 
@@ -127,14 +133,14 @@ Clic derecho en cualquier parte de la foto. Los cambios se ven en el momento y q
 | Efecto de apertura | Sí, no | No |
 | Idioma | El de Windows, español, inglés | El de Windows |
 
-De fábrica viene la combinación más rápida: la transparencia y el efecto de apertura tienen que esperar a la tarjeta gráfica antes de mostrar la foto.
+De fábrica viene la combinación más rápida. La transparencia y el efecto de apertura suman unas centésimas de segundo.
 
 ## Por qué es rápido
 
 1. **Nunca decodifica de más.** Un JPEG se puede decodificar directamente a 1/2, 1/4 o 1/8 de su tamaño: Zas elige el menor que todavía cubre la pantalla.
 2. **Decodifica un mismo JPEG con todos los núcleos.** El formato es una sola tira, sin marcas para saltar. Zas encuentra en paralelo dónde empieza cada franja y las decodifica todas a la vez. El resultado es idéntico, píxel por píxel, al de leerlo en orden.
 3. **Todo empieza a la vez.** La foto ya se está decodificando mientras se crea la ventana.
-4. **El primer cuadro no espera a la tarjeta gráfica.** Con las opciones de fábrica se pinta con GDI; la GPU se prepara con la foto ya a la vista y después se encarga del zoom y el desplazamiento.
+4. **El primer cuadro no espera a la tarjeta gráfica.** Con las opciones de fábrica se pinta con GDI. Con transparencia o con el efecto, empieza con WARP, el motor por software que trae Windows, que está listo mucho antes. La GPU se prepara con la foto ya a la vista y después toma la posta.
 5. **La siguiente ya está lista.** Las vecinas se decodifican en segundo plano, en hilos que nunca demoran a la actual.
 6. **Las bibliotecas se cargan al usarlas.** Direct3D, Direct2D y DirectWrite no se cargan al arrancar.
 

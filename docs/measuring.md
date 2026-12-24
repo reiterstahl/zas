@@ -13,7 +13,7 @@ Claiming to be the fastest means nothing without numbers. Zas ships its own benc
 - The first run is reported separately, since it may include loading the program from disk.
 - The photo is read beforehand, so every viewer finds it in the Windows cache.
 - Between runs, the tool closes the process it opened. Viewers that were already open are skipped.
-- Zas is measured with its default options: full screen, opaque background and no opening effect.
+- Zas is measured full screen in three modes, ignoring your preferences: its default options (`Zas`), a see-through background (`Zas (traslúcido)`) and the opening effect (`Zas (con efecto)`).
 
 The photos are generated on the spot and are always identical: 24 MP by default, plus 12 and 45 MP with `--completo`.
 
@@ -22,16 +22,17 @@ The photos are generated on the spot and are always identical: 24 MP by default,
 Put `zas.exe` and `medidor.exe` in the same folder, close any open viewers, run `medidor.exe` and leave the computer alone until it finishes.
 
 ```
-medidor.exe [--corridas 11] [--completo] [--visor "Name=C:\path\viewer.exe"]
+medidor.exe [--corridas 11] [--completo] [--solo Name] [--visor "Name=C:\path\viewer.exe"]
 ```
 
 | Option | Meaning |
 |---|---|
 | `--corridas` | Number of runs per viewer |
 | `--completo` | Also test the 12 and 45 MP photos |
+| `--solo` | Only viewers whose name contains this text |
 | `--visor` | Add a viewer by path; can be repeated |
 
-These are found automatically when installed in their usual folder: IrfanView, JPEGView, ImageGlass, FastStone, XnView MP, Honeyview, nomacs, qView and QuickView. Add portable viewers with `--visor`.
+These are found automatically when installed in their usual folder: IrfanView, JPEGView, ImageGlass, FastStone, XnView MP, Honeyview, nomacs, qView, QuickView and Windows Photos. Add portable viewers with `--visor`.
 
 Results are saved to `resultados/` (the tool's output is in Spanish):
 
@@ -43,4 +44,5 @@ Results are saved to `resultados/` (the tool's output is in Spanish):
 
 - Zas opens full screen while others open in a window, so Zas draws more pixels.
 - A viewer that shows a blurry version first is timed from that version.
-- The Windows Photos app is not covered, because it does not start like a regular program.
+- Windows Photos is opened the way File Explorer does it, and always from scratch. In everyday use it may already be in memory.
+- With the opening effect, the clock stops when the photo is big enough to be recognized, while it is still growing.

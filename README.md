@@ -31,23 +31,25 @@ Milliseconds from launching the viewer until the photo is on screen. Lower is be
 
 | Viewer | 12 MP | 24 MP | 45 MP |
 |---|---:|---:|---:|
-| **Zas 0.4.1** | **197** | **210** | **209** |
-| JPEGView 1.3.46 | 339 | 456 | 576 |
-| QuickView 6.59.2.1 | 437 | 449 | 564 |
-| IrfanView 4.73 | 443 | 503 | 555 |
-| qView 7.1 | 429 | 531 | 686 |
-| nomacs 3.22.6 | 484 | 568 | 741 |
-| XnView MP 1.12.4 | 596 | 680 | 723 |
-| ImageGlass 10.1.0.1221 | 646 | 690 | 699 |
+| **Zas 0.4.2** | **72** | **74** | **77** |
+| IrfanView 4.73 | 283 | 280 | 399 |
+| JPEGView 1.3.46 | 217 | 292 | 448 |
+| QuickView 6.59.2.1 | 294 | 292 | 439 |
+| qView 7.1 | 303 | 393 | 559 |
+| nomacs 3.22.6 | 367 | 419 | 585 |
+| ImageGlass 10.1.0.1221 | 522 | 493 | 445 |
+| XnView MP 1.12.4 | 498 | 514 | 635 |
 
-Measured on December 24, 2026, on one PC: Windows 11, Ryzen 9 9900X, 3840×2160 at 240 Hz. Each number is the median of 10 openings of a JPEG already in the Windows file cache. [Every measurement](docs/resultados/2026-12-24.csv) · [How we measure](docs/measuring.md)
+Measured on December 24, 2026, on one PC: Windows 11, Ryzen 9 9900X, GeForce RTX 4070 Ti SUPER, 3840×2160 at 240 Hz. Each number is the median of 10 openings of a JPEG already in the Windows file cache. [Every measurement](docs/resultados/2026-12-24-zas-0.4.2.csv) · [How we measure](docs/measuring.md)
 
 **Read them with care:**
 
-- **All the times are inflated.** After publishing, we found that ASUS GPU Tweak III, installed on that PC, loads itself into every one of these viewers. It delayed Zas by more than 100 ms. All eight ran under the same conditions, but we will measure again without it.
 - It is a single PC and seven other viewers. FastStone, Honeyview, the Windows Photos app and others are still missing.
-- Zas ran with its default settings. The see-through background and the opening effect wait for the graphics card: when made to wait for it, Zas took 413 to 422 ms.
+- Zas ran with its default settings. The see-through background and the opening effect wait for the graphics card: when made to wait for it, Zas took 272 to 291 ms, about the same as the viewers that follow it.
+- That PC runs MacType and Windhawk, which load themselves into every one of these viewers, Zas included, and may add some time to all of them.
 - We make Zas and we ran the test. The tool is included with the portable version, so you can check it on your own PC.
+
+An [earlier run with Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv) had higher times for every viewer because ASUS GPU Tweak III was loading itself into all of them. We closed it for this one.
 
 ## The rule
 

@@ -31,23 +31,25 @@ Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Me
 
 | Visor | 12 MP | 24 MP | 45 MP |
 |---|---:|---:|---:|
-| **Zas 0.4.1** | **197** | **210** | **209** |
-| JPEGView 1.3.46 | 339 | 456 | 576 |
-| QuickView 6.59.2.1 | 437 | 449 | 564 |
-| IrfanView 4.73 | 443 | 503 | 555 |
-| qView 7.1 | 429 | 531 | 686 |
-| nomacs 3.22.6 | 484 | 568 | 741 |
-| XnView MP 1.12.4 | 596 | 680 | 723 |
-| ImageGlass 10.1.0.1221 | 646 | 690 | 699 |
+| **Zas 0.4.2** | **72** | **74** | **77** |
+| IrfanView 4.73 | 283 | 280 | 399 |
+| JPEGView 1.3.46 | 217 | 292 | 448 |
+| QuickView 6.59.2.1 | 294 | 292 | 439 |
+| qView 7.1 | 303 | 393 | 559 |
+| nomacs 3.22.6 | 367 | 419 | 585 |
+| ImageGlass 10.1.0.1221 | 522 | 493 | 445 |
+| XnView MP 1.12.4 | 498 | 514 | 635 |
 
-Medido el 24 de diciembre de 2026 en una sola PC: Windows 11, Ryzen 9 9900X, 3840×2160 a 240 Hz. Cada número es la mediana de 10 aperturas de un JPEG que ya estaba en la caché de archivos de Windows. [Todas las mediciones](docs/resultados/2026-12-24.csv) · [Cómo se mide](docs/medicion.es.md)
+Medido el 24 de diciembre de 2026 en una sola PC: Windows 11, Ryzen 9 9900X, GeForce RTX 4070 Ti SUPER, 3840×2160 a 240 Hz. Cada número es la mediana de 10 aperturas de un JPEG que ya estaba en la caché de archivos de Windows. [Todas las mediciones](docs/resultados/2026-12-24-zas-0.4.2.csv) · [Cómo se mide](docs/medicion.es.md)
 
 **Para leerlos con cuidado:**
 
-- **Todos los tiempos están inflados.** Después de publicar encontramos que ASUS GPU Tweak III, instalado en esa PC, se carga dentro de cada uno de estos visores. A Zas lo demoraba más de 100 ms. Los ocho corrieron en las mismas condiciones, pero vamos a volver a medir sin él.
 - Es una sola PC y siete visores más. Todavía faltan FastStone, Honeyview, la app Fotos de Windows y otros.
-- Zas se midió con sus opciones de fábrica. El fondo traslúcido y el efecto de apertura esperan a la tarjeta gráfica: obligado a esperarla, Zas tardó entre 413 y 422 ms.
+- Zas se midió con sus opciones de fábrica. El fondo traslúcido y el efecto de apertura esperan a la tarjeta gráfica: obligado a esperarla, Zas tardó entre 272 y 291 ms, más o menos lo mismo que los visores que le siguen.
+- Esa PC usa MacType y Windhawk, que se cargan dentro de todos estos visores, Zas incluido, y pueden sumarles algo de tiempo a todos.
 - Nosotros hacemos Zas y nosotros hicimos la prueba. El medidor viene con la versión portable, así que podés comprobarlo en tu PC.
+
+En una [corrida anterior con Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv), todos los visores tardaron más porque ASUS GPU Tweak III se cargaba dentro de ellos. Para esta lo cerramos.
 
 ## La consigna
 

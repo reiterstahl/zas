@@ -1,15 +1,15 @@
 use crate::{Mapa, encajar};
-use turbojpeg::{Decompressor, Image, PixelFormat, ScalingFactor};
+use turbojpeg::{Colorspace, Decompressor, Image, PixelFormat, ScalingFactor};
 
 /// Tope de píxeles que se aceptan decodificar, para que un archivo malicioso no agote la memoria.
-const MAX_PIXELES: usize = 512 * 1024 * 1024;
+pub const MAX_PIXELES: usize = 256 * 1024 * 1024;
 
 /// Qué reducciones puede usar el decodificador.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Factores {
     /// Siempre completa.
     Ninguno,
-    /// 1, 1/2, 1/4 y 1/8.
+    /// 1, 1/2, 1/4 y 1/8: las que tienen código SIMD. Rinden mejor que los octavos.
     Potencias,
     /// Todos los octavos, de 1/8 a 1.
     Octavos,
@@ -25,34 +25,34 @@ impl Factores {
     }
 }
 
-pub fn dimensiones(jpeg: &[u8]) -> Result<(usize, usize), String> {
-    let c = turbojpeg::read_header(jpeg).map_err(|e| e.to_string())?;
-    Ok((c.width, c.height))
-}
-
-/// Decodifica al menor tamaño que todavía cubre la pantalla.
-pub fn decodificar_para(
+/// Decodifica al menor tamaño que todavía cubre `max`. Devuelve también el tamaño original.
+pub fn decodificar(
     jpeg: &[u8],
-    max_ancho: usize,
-    max_alto: usize,
+    max: (usize, usize),
     factores: Factores,
-) -> Result<Mapa, String> {
+) -> Result<(Mapa, (usize, usize)), String> {
     let mut d = Decompressor::new().map_err(|e| e.to_string())?;
+    // Una foto cortada o con daños leves se muestra hasta donde se pueda.
+    d.set_accept_warnings(true);
     let cabecera = d.read_header(jpeg).map_err(|e| e.to_string())?;
-    let (ancho_final, alto_final) = encajar(cabecera.width, cabecera.height, max_ancho, max_alto);
+    let original = (cabecera.width, cabecera.height);
+    let final_ = encajar(original.0, original.1, max.0, max.1);
 
     let factor = factores
         .octavos()
         .iter()
         .map(|&n| ScalingFactor::new(n, 8))
-        .find(|f| f.scale(cabecera.width) >= ancho_final && f.scale(cabecera.height) >= alto_final)
+        .find(|f| f.scale(original.0) >= final_.0 && f.scale(original.1) >= final_.1)
         .unwrap_or(ScalingFactor::ONE);
+    // El modo sin pérdida de JPEG no admite reducción.
+    let factor = if cabecera.is_lossless { ScalingFactor::ONE } else { factor };
     d.set_scaling_factor(factor).map_err(|e| e.to_string())?;
 
-    let (ancho, alto) = (factor.scale(cabecera.width), factor.scale(cabecera.height));
+    let (ancho, alto) = (factor.scale(original.0), factor.scale(original.1));
     if ancho.saturating_mul(alto) > MAX_PIXELES {
-        return Err(format!("imagen demasiado grande: {ancho}×{alto}"));
+        return Err(format!("la imagen es demasiado grande ({}×{})", original.0, original.1));
     }
+    let cmyk = matches!(cabecera.colorspace, Colorspace::CMYK | Colorspace::YCCK);
     let mut bgrx = vec![0u8; ancho * alto * 4];
     d.decompress(
         jpeg,
@@ -61,9 +61,16 @@ pub fn decodificar_para(
             width: ancho,
             pitch: ancho * 4,
             height: alto,
-            format: PixelFormat::BGRX,
+            format: if cmyk { PixelFormat::CMYK } else { PixelFormat::BGRX },
         },
     )
     .map_err(|e| e.to_string())?;
-    Ok(Mapa { ancho, alto, bgrx })
+    if cmyk {
+        // Los CMYK de Adobe guardan los valores invertidos: 255 es sin tinta.
+        for p in bgrx.as_chunks_mut::<4>().0 {
+            let [c, m, y, k] = p.map(u32::from);
+            *p = [(y * k / 255) as u8, (m * k / 255) as u8, (c * k / 255) as u8, 255];
+        }
+    }
+    Ok((Mapa { ancho, alto, bgrx }, original))
 }

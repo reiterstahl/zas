@@ -23,7 +23,7 @@ Las fotos se generan en el momento y siempre son iguales: 24 MP por defecto; con
 - Zas abre a pantalla completa y otros en ventana: Zas pinta más píxeles.
 - Un visor que muestre primero una versión borrosa cuenta desde esa versión.
 - No mide la app Fotos de Windows, que no se abre como un programa común.
-- El prototipo todavía no respeta la orientación EXIF ni el perfil de color.
+- Zas todavía no aplica perfiles de color.
 
 ## Opciones
 
@@ -33,4 +33,4 @@ medidor.exe [--corridas 11] [--completo] [--visor "Nombre=C:\ruta\visor.exe"]
 
 Reconoce solo, si están en su carpeta habitual: IrfanView, JPEGView, ImageGlass, FastStone, XnView MP, Honeyview, nomacs, qView y QuickView. Los portables se agregan con `--visor`.
 
-Los resultados quedan en `resultados/`: `resumen.md`, `medidas.csv` y `etapas-*.txt` (desglose interno de Zas, en ms desde que Windows crea el proceso).
+Los resultados quedan en `resultados/`: `resumen.md`, `medidas.csv` y `etapas-*.txt` (desglose interno de Zas: marcas en ms desde que Windows crea el proceso y, con `dura_`, lo que tomó cada etapa).

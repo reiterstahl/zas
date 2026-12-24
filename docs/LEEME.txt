@@ -1,12 +1,19 @@
-﻿ZAS - fase 0
+﻿ZAS 0.1.0 - fase 1
 
-1. Descomprimí todo en una carpeta.
-2. Cerrá los visores de imágenes que tengas abiertos.
-3. Doble clic en medidor.exe y no toques nada hasta que termine.
-   Vas a ver fotos verdes con un bloque magenta abrirse y cerrarse.
-4. Pasá la carpeta "resultados".
+Arrastrá una imagen sobre zas.exe, o abrilo y elegí una.
+
+  Flechas            siguiente / anterior
+  Rueda, + y -       zoom
+  Doble clic         tamaño real / ajustar
+  Arrastrar          moverse con zoom
+  F o F11            pantalla completa / ventana
+  Ctrl+O             abrir otra
+  Esc                cerrar
+
+PARA MEDIR (opcional)
+1. Cerrá los visores de imágenes que tengas abiertos.
+2. Doble clic en medidor.exe y no toques nada hasta que termine.
+3. Los números quedan en la carpeta "resultados".
 
 Para sumar un visor portable, desde una terminal en esta carpeta:
-   medidor.exe --visor "QuickView=C:\ruta\QuickView.exe"
-
-Para ver una foto tuya: arrastrá un JPEG sobre zas.exe. Esc cierra.
+  medidor.exe --visor "QuickView=C:\ruta\QuickView.exe"

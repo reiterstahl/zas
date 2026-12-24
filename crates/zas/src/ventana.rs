@@ -1,168 +1,155 @@
-use std::sync::{Mutex, OnceLock, mpsc};
+//! La ventana de Windows: crea, traduce mensajes en acciones y ofrece utilidades a `App`.
+
+use crate::app::{App, Mensaje, Opciones};
+use crate::dinamico;
+use crate::tiempos::marcar;
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
+use windows::Win32::System::Diagnostics::Debug::OutputDebugStringW;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Performance::*;
-use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
-use windows::Win32::System::Threading::*;
-use windows::Win32::UI::HiDpi::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, HSTRING, w};
-use zas_nucleo::{Factores, Mapa, decodificar_para, encajar, reducir};
+use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
+use zas_nucleo::Cargador;
+use zas_nucleo::marca::TINTA;
 
-const FONDO: COLORREF = COLORREF(0x0012_1212);
+pub const T_ESPERA: usize = 1;
+pub const T_ROTULO: usize = 2;
+pub const T_CUADRO: usize = 3;
+const WM_MENSAJE: u32 = WM_APP;
+/// `WS_CLIPCHILDREN`: lo que pinte la ventana no pisa el lienzo de la GPU.
+const ESTILO_VENTANA: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPEDWINDOW.0 | WS_CLIPCHILDREN.0);
+const ESTILO_COMPLETA: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_CLIPCHILDREN.0);
 
-/// Imagen que pinta WM_PAINT. En modo D3D11 queda vacía: de eso se encarga la cadena.
-static IMAGEN: OnceLock<Mapa> = OnceLock::new();
-static MARCAS: Mutex<Vec<(&str, i64)>> = Mutex::new(Vec::new());
+static VENTANA: AtomicIsize = AtomicIsize::new(0);
 
-fn reloj() -> i64 {
-    let mut t = 0;
-    unsafe { _ = QueryPerformanceCounter(&mut t) };
-    t
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    static RECIBIDOS: RefCell<Option<mpsc::Receiver<Mensaje>>> = const { RefCell::new(None) };
+    static ARRASTRE: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
+    /// El borde de la ventana está siendo arrastrado: la foto se recarga al soltarlo.
+    static REDIMENSIONANDO: Cell<bool> = const { Cell::new(false) };
 }
 
-fn marcar(etapa: &'static str) {
-    MARCAS.lock().unwrap().push((etapa, reloj()));
-}
+/// Entrega mensajes a la ventana desde cualquier hilo.
+#[derive(Clone)]
+pub struct Buzon(mpsc::Sender<Mensaje>);
 
-struct Opciones {
-    foto: String,
-    d3d11: bool,
-    tiempos: Option<String>,
-}
-
-fn opciones() -> Option<Opciones> {
-    let mut o = Opciones { foto: String::new(), d3d11: false, tiempos: None };
-    let mut args = std::env::args().skip(1);
-    while let Some(a) = args.next() {
-        match a.as_str() {
-            "--pintor" => o.d3d11 = args.next()? == "d3d11",
-            "--tiempos" => o.tiempos = Some(args.next()?),
-            _ => o.foto = a,
+impl Buzon {
+    pub fn enviar(&self, m: Mensaje) {
+        _ = self.0.send(m);
+        // Antes de que exista la ventana alcanza con encolarlo: se revisa al empezar.
+        let hwnd = VENTANA.load(Ordering::SeqCst);
+        if hwnd != 0 {
+            unsafe { _ = PostMessageW(Some(HWND(hwnd as _)), WM_MENSAJE, WPARAM(0), LPARAM(0)) };
         }
     }
-    (!o.foto.is_empty()).then_some(o)
 }
 
-fn avisar(texto: &str) {
-    unsafe { MessageBoxW(None, &HSTRING::from(texto), w!("Zas"), MB_OK | MB_ICONINFORMATION) };
+/// Windows llama a `procedimiento` dentro de algunas funciones que `App` usa. En ese caso `App`
+/// ya está tomada y el mensaje recibe el trato por defecto.
+fn con_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|a| a.try_borrow_mut().ok()?.as_mut().map(f))
 }
 
 pub fn ejecutar() {
     marcar("inicio");
-    let Some(o) = opciones() else {
-        return avisar("Arrastrá un JPEG sobre zas.exe, o usá: zas foto.jpg");
-    };
-    if let Err(e) = abrir(&o) {
-        avisar(&format!("No se pudo abrir la imagen.\n\n{e}"));
-    }
-}
-
-fn abrir(o: &Opciones) -> Result<(), String> {
-    let texto = |e: windows::core::Error| e.to_string();
-    let pantalla = unsafe {
-        _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        pantalla_del_cursor()
-    };
-    let (ancho, alto) = (pantalla.right - pantalla.left, pantalla.bottom - pantalla.top);
-
-    // La imagen, la ventana y la GPU avanzan a la vez; manda la más lenta, no la suma.
+    let opciones = leer_opciones();
+    let pantalla = pantalla_del_cursor();
     let (tx, rx) = mpsc::channel();
-    let foto = o.foto.clone();
-    std::thread::spawn(move || {
-        _ = tx.send(cargar(&foto, ancho as usize, alto as usize));
-    });
-    let gpu = o.d3d11.then(|| {
-        std::thread::spawn(|| {
-            let d = crate::d3d::crear();
-            marcar("gpu");
-            d
-        })
-    });
+    let buzon = Buzon(tx);
+    RECIBIDOS.set(Some(rx));
 
-    let hwnd = unsafe { crear_ventana(&pantalla).map_err(texto)? };
-    marcar("ventana");
+    // La foto empieza a cargar antes de crear la ventana.
+    let avisar = buzon.clone();
+    let cargador = Cargador::nuevo(TINTA, move || avisar.enviar(Mensaje::FotoLista));
+    if let Some(foto) = &opciones.foto {
+        let r = pantalla.rcMonitor;
+        let destino = ((r.right - r.left) as usize, (r.bottom - r.top) as usize);
+        cargador.pedir(vec![foto.clone()], destino);
+    }
 
-    let gpu = match gpu {
-        Some(hilo) => {
-            let d = hilo.join().map_err(|_| "falló el hilo de la GPU")?.map_err(texto)?;
-            let cadena = d.cadena(hwnd, ancho as u32, alto as u32).map_err(texto)?;
-            marcar("cadena");
-            Some((d, cadena))
+    let hwnd = match crear(&pantalla, opciones.foto.is_some()) {
+        Ok(h) => h,
+        Err(e) => {
+            let texto = HSTRING::from(format!("Zas no pudo abrir su ventana.\n\n{e}"));
+            unsafe { MessageBoxW(None, &texto, w!("Zas"), MB_OK | MB_ICONERROR) };
+            return;
         }
-        None => None,
     };
+    marcar("ventana");
+    VENTANA.store(hwnd.0 as isize, Ordering::SeqCst);
+    APP.set(Some(App::nueva(hwnd, buzon, cargador, opciones)));
+    con_app(App::empezar);
 
-    let mapa = rx.recv().map_err(|_| "falló el hilo de decodificación")??;
     unsafe {
-        if let Some((d, cadena)) = &gpu {
-            let x = (ancho as usize - mapa.ancho) / 2;
-            let y = (alto as usize - mapa.alto) / 2;
-            _ = ShowWindow(hwnd, SW_SHOW);
-            d.pintar(cadena, &mapa, x as u32, y as u32).map_err(texto)?;
-        } else {
-            _ = IMAGEN.set(mapa);
-            _ = ShowWindow(hwnd, SW_SHOW);
-            _ = UpdateWindow(hwnd);
-        }
-        marcar("pintado");
-        _ = SetForegroundWindow(hwnd);
-
-        if let Some(archivo) = &o.tiempos {
-            _ = DwmFlush();
-            marcar("compuesto");
-            return anotar(archivo, if o.d3d11 { "d3d11" } else { "gdi" });
-        }
-
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             _ = TranslateMessage(&m);
             DispatchMessageW(&m);
         }
     }
-    Ok(())
+    // Sin esperar a los hilos que sigan decodificando: cerrar también es instantáneo.
+    std::process::exit(0);
 }
 
-fn cargar(foto: &str, ancho: usize, alto: usize) -> Result<Mapa, String> {
-    let jpeg = std::fs::read(foto).map_err(|e| format!("{foto}: {e}"))?;
-    marcar("leido");
-    let mapa = decodificar_para(&jpeg, ancho, alto, Factores::Potencias)?;
-    marcar("decodificado");
-    let (w, h) = encajar(mapa.ancho, mapa.alto, ancho, alto);
-    let mapa = if (w, h) == (mapa.ancho, mapa.alto) { mapa } else { reducir(&mapa, w, h) };
-    marcar("reducido");
-    Ok(mapa)
+fn leer_opciones() -> Opciones {
+    let mut o = Opciones::default();
+    let mut args = std::env::args_os().skip(1);
+    while let Some(a) = args.next() {
+        match a.to_str() {
+            Some("--pintor") => o.esperar_gpu = args.next().is_some_and(|p| p == "d3d11"),
+            Some("--tiempos") => o.tiempos = args.next().map(PathBuf::from),
+            // Absoluta, para poder leer su carpeta y compararla con lo que haya adentro.
+            _ => o.foto = std::path::absolute(&a).ok().or(Some(a.into())),
+        }
+    }
+    o
 }
 
-unsafe fn pantalla_del_cursor() -> RECT {
+fn pantalla_del_cursor() -> MONITORINFO {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
         let mut p = POINT::default();
         _ = GetCursorPos(&mut p);
-        let mut info =
-            MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         _ = GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY), &mut info);
-        info.rcMonitor
     }
+    info
 }
 
-unsafe fn crear_ventana(r: &RECT) -> windows::core::Result<HWND> {
+/// Con foto, ocupa la pantalla entera; sin foto, es una ventana común centrada.
+fn crear(pantalla: &MONITORINFO, completa: bool) -> Result<HWND> {
+    let r = if completa { pantalla.rcMonitor } else { centrado(&pantalla.rcWork) };
     unsafe {
         let modulo = GetModuleHandleW(None)?;
-        let clase = WNDCLASSW {
+        let icono = |lado| {
+            LoadImageW(Some(modulo.into()), PCWSTR(1 as _), IMAGE_ICON, lado, lado, LR_SHARED)
+                .map(|h| HICON(h.0))
+                .unwrap_or_default()
+        };
+        let clase = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            style: CS_DBLCLKS,
             lpfnWndProc: Some(procedimiento),
             hInstance: modulo.into(),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
+            hIcon: icono(GetSystemMetrics(SM_CXICON)),
+            hIconSm: icono(GetSystemMetrics(SM_CXSMICON)),
             lpszClassName: w!("Zas"),
             ..Default::default()
         };
-        RegisterClassW(&clase);
+        RegisterClassExW(&clase);
         let hwnd = CreateWindowExW(
             WS_EX_APPWINDOW,
             w!("Zas"),
             w!("Zas"),
-            WS_POPUP,
+            if completa { ESTILO_COMPLETA } else { ESTILO_VENTANA },
             r.left,
             r.top,
             r.right - r.left,
@@ -172,116 +159,289 @@ unsafe fn crear_ventana(r: &RECT) -> windows::core::Result<HWND> {
             Some(modulo.into()),
             None,
         )?;
-        // La animación de apertura de Windows retrasa la imagen completa.
-        let si = BOOL::from(true);
-        _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_TRANSITIONS_FORCEDISABLED,
-            (&raw const si).cast(),
-            size_of::<BOOL>() as u32,
-        );
+        // La animación de apertura de Windows retrasaría la foto.
+        for atributo in [DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE] {
+            let si = BOOL::from(true);
+            let valor = (&raw const si).cast();
+            _ = DwmSetWindowAttribute(hwnd, atributo, valor, size_of::<BOOL>() as u32);
+        }
         Ok(hwnd)
     }
 }
 
-extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+/// Superficie de la GPU: cubre la ventana, nace oculta y deja pasar el ratón.
+pub fn crear_lienzo(padre: HWND, (ancho, alto): (usize, usize)) -> Result<HWND> {
     unsafe {
-        match msg {
-            // Sin borrado previo: evita un destello del fondo antes de la imagen.
-            WM_ERASEBKGND => LRESULT(1),
-            WM_PAINT => {
-                let mut ps = PAINTSTRUCT::default();
-                let dc = BeginPaint(hwnd, &mut ps);
-                if let Some(mapa) = IMAGEN.get() {
-                    pintar_gdi(hwnd, dc, mapa);
-                }
-                _ = EndPaint(hwnd, &ps);
-                LRESULT(0)
-            }
-            WM_KEYDOWN if wp.0 == VK_ESCAPE.0 as usize => {
-                _ = DestroyWindow(hwnd);
-                LRESULT(0)
-            }
-            WM_DESTROY => {
-                PostQuitMessage(0);
-                LRESULT(0)
-            }
-            _ => DefWindowProcW(hwnd, msg, wp, lp),
-        }
-    }
-}
-
-unsafe fn pintar_gdi(hwnd: HWND, dc: HDC, mapa: &Mapa) {
-    unsafe {
-        let mut r = RECT::default();
-        _ = GetClientRect(hwnd, &mut r);
-        let (w, h) = (mapa.ancho as i32, mapa.alto as i32);
-        let (x, y) = ((r.right - w) / 2, (r.bottom - h) / 2);
-
-        let pincel = CreateSolidBrush(FONDO);
-        for barra in [
-            RECT { left: 0, top: 0, right: r.right, bottom: y },
-            RECT { left: 0, top: y + h, right: r.right, bottom: r.bottom },
-            RECT { left: 0, top: y, right: x, bottom: y + h },
-            RECT { left: x + w, top: y, right: r.right, bottom: y + h },
-        ] {
-            FillRect(dc, &barra, pincel);
-        }
-        _ = DeleteObject(pincel.into());
-
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // negativo: la primera fila es la de arriba
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
+        let modulo = GetModuleHandleW(None)?;
+        let clase = WNDCLASSW {
+            lpfnWndProc: Some(procedimiento_lienzo),
+            hInstance: modulo.into(),
+            lpszClassName: w!("ZasLienzo"),
             ..Default::default()
         };
-        SetDIBitsToDevice(
-            dc,
-            x,
-            y,
-            w as u32,
-            h as u32,
+        RegisterClassW(&clase); // la segunda vez falla sin consecuencias
+        CreateWindowExW(
+            WS_EX_NOPARENTNOTIFY,
+            w!("ZasLienzo"),
+            None,
+            WS_CHILD,
             0,
             0,
-            0,
-            h as u32,
-            mapa.bgrx.as_ptr().cast(),
-            &info,
-            DIB_RGB_COLORS,
-        );
+            ancho as i32,
+            alto as i32,
+            Some(padre),
+            None,
+            Some(modulo.into()),
+            None,
+        )
     }
 }
 
-/// Agrega una fila con los milisegundos de cada etapa, contados desde que Windows creó el proceso.
-fn anotar(archivo: &str, pintor: &str) -> Result<(), String> {
-    use std::io::Write;
-    let mut por_segundo = 0;
-    let desde_creacion = unsafe {
-        _ = QueryPerformanceFrequency(&mut por_segundo);
-        let [mut creado, mut x, mut y, mut z] = [FILETIME::default(); 4];
-        _ = GetProcessTimes(GetCurrentProcess(), &mut creado, &mut x, &mut y, &mut z);
-        let entero = |f: FILETIME| ((f.dwHighDateTime as i64) << 32) | f.dwLowDateTime as i64;
-        entero(GetSystemTimePreciseAsFileTime()) - entero(creado)
-    };
-    let ahora = reloj();
-    let ms = |t: i64| desde_creacion as f64 / 1e4 - (ahora - t) as f64 * 1e3 / por_segundo as f64;
-
-    let mut marcas = MARCAS.lock().unwrap().clone();
-    marcas.sort_by_key(|m| m.1);
-    let mut fila = pintor.to_string();
-    for (etapa, t) in marcas {
-        fila += &format!(";{etapa}={:.1}", ms(t));
+extern "system" fn procedimiento_lienzo(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PAINT => {
+            unsafe { _ = ValidateRect(Some(h), None) };
+            con_app(App::pintar);
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(archivo)
-        .and_then(|mut f| writeln!(f, "{fila}"))
-        .map_err(|e| format!("{archivo}: {e}"))
+}
+
+pub fn acomodar_lienzo(lienzo: HWND, (ancho, alto): (usize, usize)) {
+    let opciones = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE;
+    unsafe { _ = SetWindowPos(lienzo, None, 0, 0, ancho as i32, alto as i32, opciones) };
+}
+
+pub fn revelar_lienzo(lienzo: HWND) {
+    unsafe { _ = ShowWindow(lienzo, SW_SHOWNA) };
+}
+
+pub fn destruir(ventana: HWND) {
+    unsafe { _ = DestroyWindow(ventana) };
+}
+
+fn centrado(area: &RECT) -> RECT {
+    let (w, h) = (area.right - area.left, area.bottom - area.top);
+    let (mx, my) = (w / 6, h / 6);
+    RECT {
+        left: area.left + mx,
+        top: area.top + my,
+        right: area.right - mx,
+        bottom: area.bottom - my,
+    }
+}
+
+extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let punto = (lp.0 as i16 as i32, (lp.0 >> 16) as i16 as i32);
+    let en_foto = (punto.0 as f64, punto.1 as f64);
+    let atendido = match msg {
+        // Sin borrado previo: evita un destello del fondo antes de la foto.
+        WM_ERASEBKGND => return LRESULT(1),
+        WM_MENSAJE => {
+            // Se saca de a uno, sin retener el canal mientras se atiende.
+            while let Some(m) =
+                RECIBIDOS.with_borrow(|r| r.as_ref().and_then(|r| r.try_recv().ok()))
+            {
+                con_app(|a| a.recibir(m));
+            }
+            Some(())
+        }
+        WM_PAINT => {
+            unsafe { _ = ValidateRect(Some(hwnd), None) };
+            con_app(App::pintar)
+        }
+        WM_TIMER => {
+            unsafe { _ = KillTimer(Some(hwnd), wp.0) };
+            con_app(|a| a.vencio(wp.0))
+        }
+        WM_KEYDOWN => tecla(hwnd, VIRTUAL_KEY(wp.0 as u16), lp.0 & (1 << 30) != 0),
+        WM_MOUSEWHEEL => {
+            // La rueda informa la posición en la pantalla, no en la ventana.
+            let mut p = POINT { x: punto.0, y: punto.1 };
+            unsafe { _ = ScreenToClient(hwnd, &mut p) };
+            let pasos = (wp.0 >> 16) as i16 as f64 / WHEEL_DELTA as f64;
+            con_app(|a| a.zoom(pasos, Some((p.x as f64, p.y as f64))))
+        }
+        WM_XBUTTONDOWN => {
+            let pasos = if (wp.0 >> 16) as u16 == XBUTTON1 { -1 } else { 1 };
+            con_app(|a| a.mover(pasos, false))
+        }
+        WM_LBUTTONDOWN => {
+            if con_app(|a| a.arrastrable()) == Some(true) {
+                ARRASTRE.set(Some(punto));
+                unsafe { SetCapture(hwnd) };
+            }
+            Some(())
+        }
+        WM_MOUSEMOVE => {
+            if let Some(antes) = ARRASTRE.get() {
+                ARRASTRE.set(Some(punto));
+                con_app(|a| a.arrastrar(punto.0 - antes.0, punto.1 - antes.1));
+            }
+            Some(())
+        }
+        WM_LBUTTONUP => {
+            if ARRASTRE.take().is_some() {
+                unsafe { _ = ReleaseCapture() };
+            } else if con_app(|a| a.en_bienvenida()) == Some(true) {
+                elegir(hwnd);
+            }
+            Some(())
+        }
+        WM_CAPTURECHANGED => {
+            ARRASTRE.set(None);
+            Some(())
+        }
+        WM_LBUTTONDBLCLK => con_app(|a| a.alternar_escala(en_foto)),
+        WM_DROPFILES => {
+            if let Some(ruta) = dinamico::archivo_soltado(wp.0 as _) {
+                con_app(|a| a.abrir(ruta));
+                unsafe { _ = SetForegroundWindow(hwnd) };
+            }
+            Some(())
+        }
+        WM_ENTERSIZEMOVE => {
+            REDIMENSIONANDO.set(true);
+            Some(())
+        }
+        WM_EXITSIZEMOVE => {
+            REDIMENSIONANDO.set(false);
+            con_app(|a| a.cambiar_tamano(true))
+        }
+        WM_SIZE => con_app(|a| a.cambiar_tamano(!REDIMENSIONANDO.get())),
+        WM_DPICHANGED => {
+            // Windows propone el rectángulo que conserva el tamaño aparente.
+            unsafe {
+                let r = *(lp.0 as *const RECT);
+                let (w, h) = (r.right - r.left, r.bottom - r.top);
+                _ = SetWindowPos(hwnd, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            Some(())
+        }
+        WM_DESTROY => {
+            terminar();
+            Some(())
+        }
+        _ => None,
+    };
+    if atendido.is_some() { LRESULT(0) } else { unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }
+}
+
+fn tecla(hwnd: HWND, vk: VIRTUAL_KEY, repetida: bool) -> Option<()> {
+    let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+    match vk {
+        VK_ESCAPE => {
+            unsafe { _ = DestroyWindow(hwnd) };
+            Some(())
+        }
+        VK_O if ctrl => {
+            elegir(hwnd);
+            Some(())
+        }
+        VK_F | VK_F11 if !repetida => {
+            alternar_pantalla_completa(hwnd);
+            con_app(|a| a.cambiar_tamano(true))
+        }
+        VK_RIGHT | VK_NEXT | VK_SPACE => con_app(|a| a.mover(1, repetida)),
+        VK_LEFT | VK_PRIOR | VK_BACK => con_app(|a| a.mover(-1, repetida)),
+        VK_HOME => con_app(|a| a.ir_al_extremo(false)),
+        VK_END => con_app(|a| a.ir_al_extremo(true)),
+        VK_ADD | VK_OEM_PLUS => con_app(|a| a.zoom(1.0, None)),
+        VK_SUBTRACT | VK_OEM_MINUS => con_app(|a| a.zoom(-1.0, None)),
+        VK_0 | VK_NUMPAD0 => con_app(App::ajustar),
+        VK_1 | VK_NUMPAD1 => con_app(|a| a.escala_real(None)),
+        VK_RETURN if con_app(|a| a.en_bienvenida()) == Some(true) => {
+            elegir(hwnd);
+            Some(())
+        }
+        _ => None,
+    }
+}
+
+/// El diálogo atiende mensajes por su cuenta, así que corre con `App` libre.
+fn elegir(hwnd: HWND) {
+    if let Some(ruta) = dinamico::elegir_archivo(hwnd) {
+        con_app(|a| a.abrir(ruta));
+    }
+}
+
+fn alternar_pantalla_completa(hwnd: HWND) {
+    unsafe {
+        let mut info =
+            MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        _ = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info);
+        let estilo = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let completa = estilo & WS_POPUP.0 != 0;
+        // Una ventana maximizada conserva ese estado: se quita para que el tamaño sea el pedido.
+        if !completa && estilo & WS_MAXIMIZE.0 != 0 {
+            _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let (estilo, r) = if completa {
+            (ESTILO_VENTANA, centrado(&info.rcWork))
+        } else {
+            (ESTILO_COMPLETA, info.rcMonitor)
+        };
+        SetWindowLongPtrW(hwnd, GWL_STYLE, (estilo | WS_VISIBLE).0 as isize);
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        _ = SetWindowPos(hwnd, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_FRAMECHANGED);
+    }
+}
+
+// --- Utilidades para App -----------------------------------------------------------------------
+
+pub fn tamano(hwnd: HWND) -> (usize, usize) {
+    let mut r = RECT::default();
+    unsafe { _ = GetClientRect(hwnd, &mut r) };
+    (r.right as usize, r.bottom as usize)
+}
+
+pub fn densidad(hwnd: HWND) -> f32 {
+    unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0
+}
+
+pub fn mostrar(hwnd: HWND) {
+    unsafe {
+        _ = ShowWindow(hwnd, SW_SHOW);
+        _ = SetForegroundWindow(hwnd);
+    }
+}
+
+pub fn repintar(hwnd: HWND) {
+    unsafe { _ = InvalidateRect(Some(hwnd), None, false) };
+}
+
+/// Dispara una sola vez; volver a llamarlo reinicia la cuenta.
+pub fn temporizar(hwnd: HWND, cual: usize, en: Duration) {
+    unsafe { SetTimer(Some(hwnd), cual, en.as_millis() as u32, None) };
+}
+
+pub fn titular(hwnd: HWND, ruta: &Path) {
+    let nombre = ruta.file_name().unwrap_or_default().to_string_lossy();
+    unsafe { _ = SetWindowTextW(hwnd, &HSTRING::from(format!("{nombre} - Zas"))) };
+}
+
+/// Respeta «Efectos de animación» de la configuración de Windows.
+pub fn con_animaciones() -> bool {
+    let mut si = BOOL::from(true);
+    unsafe {
+        let valor = Some((&raw mut si).cast());
+        _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, valor, Default::default());
+    }
+    si.as_bool()
+}
+
+/// Mensaje para DebugView; no se guarda en ningún lado.
+pub fn registrar(texto: &str) {
+    unsafe { OutputDebugStringW(&HSTRING::from(format!("Zas: {texto}\n"))) };
+}
+
+pub fn esperar_composicion() {
+    unsafe { _ = DwmFlush() };
+}
+
+pub fn terminar() {
+    unsafe { PostQuitMessage(0) };
 }

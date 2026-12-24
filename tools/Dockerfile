@@ -10,5 +10,12 @@ WORKDIR /src
 
 FROM debian:trixie-slim AS probar
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      wine wine64 xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl1 imagemagick xdotool \
+      wine wine64 xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl1 imagemagick xdotool fonts-dejavu-core libxcomposite1 \
     && rm -rf /var/lib/apt/lists/*
+# Wine no trae Segoe UI y DirectWrite no la reemplaza: DejaVu ocupa su nombre en las pruebas.
+RUN apt-get update && apt-get install -y --no-install-recommends python3-fonttools \
+    && rm -rf /var/lib/apt/lists/* && python3 -c "from fontTools.ttLib import TTFont; \
+f = TTFont('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'); \
+[f['name'].setName('SegoeUI' if n.nameID == 6 else 'Segoe UI', n.nameID, n.platformID, n.platEncID, n.langID) \
+ for n in list(f['name'].names) if n.nameID in (1, 4, 6, 16)]; \
+f.save('/usr/share/fonts/truetype/segoe-de-prueba.ttf')"

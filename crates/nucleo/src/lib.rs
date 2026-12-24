@@ -1,10 +1,21 @@
 //! Núcleo de Zas: todo lo que no depende del sistema operativo.
 
+mod cargador;
 mod escalar;
+mod foto;
+mod galeria;
 mod jpeg;
+pub mod marca;
+mod orientacion;
+mod vista;
 
+pub use cargador::{Cargador, Resultado};
 pub use escalar::reducir;
-pub use jpeg::{Factores, decodificar_para, dimensiones};
+pub use foto::{Etapas, Foto, abrir, abrir_completa};
+pub use galeria::{EXTENSIONES, Galeria};
+pub use jpeg::Factores;
+pub use orientacion::Orientacion;
+pub use vista::{Rectangulo, Vista};
 
 /// Imagen en memoria, 4 bytes por píxel (BGRX), filas contiguas de arriba hacia abajo.
 pub struct Mapa {
@@ -20,9 +31,9 @@ pub fn encajar(ancho: usize, alto: usize, max_ancho: usize, max_alto: usize) -> 
     }
     // Se compara con productos para no arrastrar errores de coma flotante.
     if ancho * max_alto >= alto * max_ancho {
-        (max_ancho, (alto * max_ancho / ancho).max(1))
+        (max_ancho.max(1), (alto * max_ancho / ancho).max(1))
     } else {
-        ((ancho * max_alto / alto).max(1), max_alto)
+        ((ancho * max_alto / alto).max(1), max_alto.max(1))
     }
 }
 
@@ -36,5 +47,6 @@ mod pruebas {
         assert_eq!(encajar(4000, 6000, 1920, 1080), (720, 1080));
         assert_eq!(encajar(640, 480, 1920, 1080), (640, 480));
         assert_eq!(encajar(60000, 2, 1920, 1080), (1920, 1));
+        assert_eq!(encajar(10, 10, 0, 0), (1, 1));
     }
 }

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zas: logo animado</title>
+<style>
+  body { margin:0; min-height:100vh; display:grid; grid-template-rows:1fr 1fr auto; font:16px/1.4 "Segoe UI",system-ui,sans-serif; }
+  .p { display:grid; place-items:center; padding:40px 24px; }
+  .p svg { width:min(420px,75vw); height:auto; display:block; }
+  .c { background:#F4F5F6; } .o { background:#16181D; }
+  .b { padding:16px; text-align:center; background:#fff; }
+  button { font:inherit; font-weight:600; padding:12px 22px; min-height:44px; border:0; border-radius:8px; background:#16181D; color:#fff; cursor:pointer; }
+  button:focus-visible { outline:3px solid #FF4F2E; outline-offset:3px; }
+</style></head><body>
+<div class="p c"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 386 164" role="img" aria-label="Zas">
+  <title>Zas</title>
+  <style>
+    /* Sin soporte de animacion, el logo se ve completo y quieto */
+    .zas-punto, .zas-forma { transform-box: fill-box; transform-origin: center; }
+    .zas-punto { animation: zas-vuelo .68s .35s linear backwards; }
+    .zas-forma { animation: zas-estira .68s .35s linear backwards; }
+    .zas-a     { animation: zas-golpe .68s .35s linear backwards; }
+    @keyframes zas-vuelo {
+      0%   { transform: translateX(-250px); animation-timing-function: cubic-bezier(.45,.05,.85,.7); }
+      42%  { transform: translateX(14px);   animation-timing-function: ease-out; }
+      60%  { transform: translateX(-8px);   animation-timing-function: ease-in-out; }
+      79%  { transform: translateX(3px);    animation-timing-function: ease-in-out; }
+      100% { transform: none; }
+    }
+    @keyframes zas-estira {
+      0%   { transform: scale(1.6,.8); }
+      34%  { transform: scale(2.7,.6); }
+      42%  { transform: scale(.68,1.24); animation-timing-function: ease-out; }
+      60%  { transform: scale(1.12,.93); animation-timing-function: ease-in-out; }
+      79%  { transform: scale(.97,1.02); animation-timing-function: ease-in-out; }
+      100% { transform: none; }
+    }
+    @keyframes zas-golpe {
+      0%, 40% { transform: none; animation-timing-function: ease-out; }
+      50%     { transform: translateX(6px); animation-timing-function: ease-in-out; }
+      74%     { transform: translateX(-2px); animation-timing-function: ease-in-out; }
+      100%    { transform: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .zas-punto, .zas-forma, .zas-a { animation: none; }
+    }
+  </style>
+  <polygon points="4,0 96,0 96,26 38,96 96,96 96,124 0,124 0,98 58,28 4,28" fill="#16181D"/>
+  <g class="zas-a" fill="none" stroke="#16181D" stroke-width="28">
+    <circle cx="176" cy="62" r="48"/>
+    <path d="M224 0 V124"/>
+  </g>
+  <path d="M346 14 H294 A24 24 0 0 0 294 62 H318 A24 24 0 0 1 318 110 H262" fill="none" stroke="#16181D" stroke-width="28"/>
+  <g class="zas-punto"><circle class="zas-forma" cx="176" cy="62" r="17" fill="#FF4F2E"/></g>
+</svg>
+</div>
+<div class="p o"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 386 164" role="img" aria-label="Zas">
+  <title>Zas</title>
+  <style>
+    /* Sin soporte de animacion, el logo se ve completo y quieto */
+    .zas-punto, .zas-forma { transform-box: fill-box; transform-origin: center; }
+    .zas-punto { animation: zas-vuelo .68s .35s linear backwards; }
+    .zas-forma { animation: zas-estira .68s .35s linear backwards; }
+    .zas-a     { animation: zas-golpe .68s .35s linear backwards; }
+    @keyframes zas-vuelo {
+      0%   { transform: translateX(-250px); animation-timing-function: cubic-bezier(.45,.05,.85,.7); }
+      42%  { transform: translateX(14px);   animation-timing-function: ease-out; }
+      60%  { transform: translateX(-8px);   animation-timing-function: ease-in-out; }
+      79%  { transform: translateX(3px);    animation-timing-function: ease-in-out; }
+      100% { transform: none; }
+    }
+    @keyframes zas-estira {
+      0%   { transform: scale(1.6,.8); }
+      34%  { transform: scale(2.7,.6); }
+      42%  { transform: scale(.68,1.24); animation-timing-function: ease-out; }
+      60%  { transform: scale(1.12,.93); animation-timing-function: ease-in-out; }
+      79%  { transform: scale(.97,1.02); animation-timing-function: ease-in-out; }
+      100% { transform: none; }
+    }
+    @keyframes zas-golpe {
+      0%, 40% { transform: none; animation-timing-function: ease-out; }
+      50%     { transform: translateX(6px); animation-timing-function: ease-in-out; }
+      74%     { transform: translateX(-2px); animation-timing-function: ease-in-out; }
+      100%    { transform: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .zas-punto, .zas-forma, .zas-a { animation: none; }
+    }
+  </style>
+  <polygon points="4,0 96,0 96,26 38,96 96,96 96,124 0,124 0,98 58,28 4,28" fill="#FFFFFF"/>
+  <g class="zas-a" fill="none" stroke="#FFFFFF" stroke-width="28">
+    <circle cx="176" cy="62" r="48"/>
+    <path d="M224 0 V124"/>
+  </g>
+  <path d="M346 14 H294 A24 24 0 0 0 294 62 H318 A24 24 0 0 1 318 110 H262" fill="none" stroke="#FFFFFF" stroke-width="28"/>
+  <g class="zas-punto"><circle class="zas-forma" cx="176" cy="62" r="17" fill="#FF4F2E"/></g>
+</svg>
+</div>
+<div class="b"><button type="button">Repetir</button></div>
+<script>
+  document.querySelector("button").addEventListener("click", () =>
+    document.querySelectorAll(".p svg").forEach(s => s.replaceWith(s.cloneNode(true))));
+</script></body></html>

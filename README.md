@@ -25,6 +25,29 @@ A simple image viewer for Windows with one obsession: showing your photo *now*.
 
 It is a goal, not a claim. We will only say it once a [public benchmark that anyone can repeat](docs/measuring.md) proves it. That tool is already part of this repository.
 
+## Preliminary results
+
+Milliseconds from launching the viewer until the photo is on screen. Lower is better.
+
+| Viewer | 12 MP | 24 MP | 45 MP |
+|---|---:|---:|---:|
+| **Zas 0.4.1** | **197** | **210** | **209** |
+| JPEGView 1.3.46 | 339 | 456 | 576 |
+| QuickView 6.59.2.1 | 437 | 449 | 564 |
+| IrfanView 4.73 | 443 | 503 | 555 |
+| qView 7.1 | 429 | 531 | 686 |
+| nomacs 3.22.6 | 484 | 568 | 741 |
+| XnView MP 1.12.4 | 596 | 680 | 723 |
+| ImageGlass 10.1.0.1221 | 646 | 690 | 699 |
+
+Measured on December 24, 2026, on one PC: Windows 11, Ryzen 9 9900X, 3840×2160 at 240 Hz. Each number is the median of 10 openings of a JPEG already in the Windows file cache. [Every measurement](docs/resultados/2026-12-24.csv) · [How we measure](docs/measuring.md)
+
+**Read them with care:**
+
+- It is a single PC and seven other viewers. FastStone, Honeyview, the Windows Photos app and others are still missing.
+- Zas ran with its default settings. The see-through background and the opening effect wait for the graphics card: when made to wait for it, Zas took 413 to 422 ms.
+- We make Zas and we ran the test. The tool is included with the portable version, so you can check it on your own PC.
+
 ## The rule
 
 **If it doesn't help you see the photo, it stays out.**

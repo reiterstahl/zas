@@ -25,6 +25,29 @@ Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto
 
 Es una meta, no una afirmación. Lo vamos a decir recién cuando lo demuestre una [medición pública que cualquiera pueda repetir](docs/medicion.es.md). Esa herramienta ya es parte de este repositorio.
 
+## Resultados preliminares
+
+Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Menos es mejor.
+
+| Visor | 12 MP | 24 MP | 45 MP |
+|---|---:|---:|---:|
+| **Zas 0.4.1** | **197** | **210** | **209** |
+| JPEGView 1.3.46 | 339 | 456 | 576 |
+| QuickView 6.59.2.1 | 437 | 449 | 564 |
+| IrfanView 4.73 | 443 | 503 | 555 |
+| qView 7.1 | 429 | 531 | 686 |
+| nomacs 3.22.6 | 484 | 568 | 741 |
+| XnView MP 1.12.4 | 596 | 680 | 723 |
+| ImageGlass 10.1.0.1221 | 646 | 690 | 699 |
+
+Medido el 24 de diciembre de 2026 en una sola PC: Windows 11, Ryzen 9 9900X, 3840×2160 a 240 Hz. Cada número es la mediana de 10 aperturas de un JPEG que ya estaba en la caché de archivos de Windows. [Todas las mediciones](docs/resultados/2026-12-24.csv) · [Cómo se mide](docs/medicion.es.md)
+
+**Para leerlos con cuidado:**
+
+- Es una sola PC y siete visores más. Todavía faltan FastStone, Honeyview, la app Fotos de Windows y otros.
+- Zas se midió con sus opciones de fábrica. El fondo traslúcido y el efecto de apertura esperan a la tarjeta gráfica: obligado a esperarla, Zas tardó entre 413 y 422 ms.
+- Nosotros hacemos Zas y nosotros hicimos la prueba. El medidor viene con la versión portable, así que podés comprobarlo en tu PC.
+
 ## La consigna
 
 **Si no ayuda a ver la foto, queda afuera.**

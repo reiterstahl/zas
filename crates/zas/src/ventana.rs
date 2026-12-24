@@ -12,6 +12,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::Diagnostics::Debug::OutputDebugStringW;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -95,8 +96,9 @@ pub fn ejecutar() {
             DispatchMessageW(&m);
         }
     }
-    // Sin esperar a los hilos que sigan decodificando: cerrar también es instantáneo.
-    std::process::exit(0);
+    // Cerrar también es instantáneo: no espera a los hilos que decodifican ni a que se descargue
+    // Direct3D, que puede dejar el proceso colgado sin ventana. A esta altura no hay nada por guardar.
+    unsafe { _ = TerminateProcess(GetCurrentProcess(), 0) };
 }
 
 fn leer_opciones(cursor: POINT) -> Opciones {

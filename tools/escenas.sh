@@ -146,9 +146,10 @@ instalador() {
   valor registrada 'HKCU\Software\RegisteredApplications' Zas 'Software\Zas\Capabilities'
   valor efecto 'HKCU\Software\Zas' EfectoApertura 0x1
 
-  # Abrir con la orden registrada, tal como lo hace el Explorador al ser predeterminado.
-  wine reg add "$c\\.jpg" /ve /d Zas.JPEG /f >/dev/null 2>&1
-  (wine start /unix '/tmp/fotos/foto 1.jpg' >/dev/null 2>&1 &)
+  # Abrir por el tipo registrado, como hace el Explorador cuando Zas es el predeterminado.
+  # Wine no suma a HKCR las clases del usuario y Windows sí: se copian tal cual a donde las lee.
+  wine reg copy "$c\\Zas.JPEG" 'HKLM\Software\Classes\Zas.JPEG' /s /f >/dev/null 2>&1
+  (wine start /progIDOpen Zas.JPEG 'Z:\tmp\fotos\foto 1.jpg' >/dev/null 2>&1 &)
   espera_titulo 'foto 1.jpg - Zas'; sleep 2
 
   # Reinstalar con el visor abierto: lo cierra y conserva la preferencia.

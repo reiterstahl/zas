@@ -112,25 +112,30 @@ LangString T_NO_CIERRA ${LANG_ENGLISH} "Zas is still open. Close it and try agai
   System::Call 'shell32::SHChangeNotify(i ${SHCNE_ASSOCCHANGED}, i 0, p 0, p 0)'
 !macroend
 
+!define /ifndef SYNCHRONIZE 0x00100000
 ; Zas no guarda nada pendiente: cerrarlo no pierde trabajo.
 !macro CERRAR_ZAS
   FindWindow $0 "Zas"
   ${If} $0 P<> 0
     MessageBox MB_OKCANCEL|MB_ICONINFORMATION "$(T_CERRAR)" /SD IDOK IDOK +2
     Abort
-    ${For} $1 1 40
+    ${For} $1 1 10
       FindWindow $0 "Zas"
       ${If} $0 P= 0
         ${Break}
       ${EndIf}
+      ; Se espera al proceso y no a la ventana: mientras viva, zas.exe no se puede reemplazar.
+      System::Call 'user32::GetWindowThreadProcessId(p r0, *i .r2)'
+      System::Call 'kernel32::OpenProcess(i ${SYNCHRONIZE}, i 0, i r2) p .r3'
       System::Call 'user32::PostMessage(p r0, i ${WM_CLOSE}, p 0, p 0)'
-      Sleep 100
+      System::Call 'kernel32::WaitForSingleObject(p r3, i 1500)'
+      System::Call 'kernel32::CloseHandle(p r3)'
+      Sleep 50
     ${Next}
     ${If} $0 P<> 0
       MessageBox MB_OK|MB_ICONEXCLAMATION "$(T_NO_CIERRA)" /SD IDOK
       Abort
     ${EndIf}
-    Sleep 200
   ${EndIf}
 !macroend
 

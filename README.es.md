@@ -194,8 +194,9 @@ Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [C
 - [x] Decodificar más rápido los JPEG grandes
 - [x] Imágenes animadas y perfiles de color
 - [x] HEIC y AVIF
-- [ ] Comparación publicada contra otros visores
-- [ ] macOS
+- [x] Primera comparación publicada, contra diez visores
+- [ ] Repetir la comparación en computadoras más modestas
+- [ ] Versión para macOS
 
 ## Licencia
 

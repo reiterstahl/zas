@@ -196,8 +196,9 @@ Wine timings say nothing about Windows. For real numbers, see [How we measure](d
 - [x] Faster decoding of large JPEGs
 - [x] Animated images and color profiles
 - [x] HEIC and AVIF
-- [ ] Published comparison against other viewers
-- [ ] macOS
+- [x] First published comparison, against ten other viewers
+- [ ] Repeat the comparison on more modest PCs
+- [ ] macOS version
 
 ## License
 

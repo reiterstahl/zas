@@ -9,9 +9,9 @@
 
 A simple image viewer for Windows with one obsession: showing your photo *now*.
 
-**[⬇ Download Zas 0.4.3 beta for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v0.4.3-beta/Instalar-Zas-0.4.3.exe)**
+**[⬇ Download Zas 0.4.4 beta for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v0.4.4-beta/Instalar-Zas-0.4.4.exe)**
 
-[Portable version](https://github.com/reiterstahl/zas/releases/download/v0.4.3-beta/Zas-portable-0.4.3.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+[Portable version](https://github.com/reiterstahl/zas/releases/download/v0.4.4-beta/Zas-portable-0.4.4.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -82,7 +82,7 @@ Earlier runs: [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) and [Zas 0.4
 
 ## Status
 
-**Beta:** version 0.4.3. It is complete enough for everyday use and each release is tested on real Windows, but expect rough edges. Reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues).
+**Beta:** version 0.4.4. It is complete enough for everyday use and each release is tested on real Windows, but expect rough edges. Reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues).
 
 The viewer and the installer follow your Windows language: Spanish, or English for any other. You can also choose it from the menu.
 
@@ -90,11 +90,11 @@ The viewer and the installer follow your Windows language: Spanish, or English f
 
 Requires 64-bit Windows 10 or later.
 
-1. Download `Instalar-Zas-0.4.3.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
+1. Download `Instalar-Zas-0.4.4.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
 2. Choose whether you want the opening effect.
 3. On the last page, leave **Choose Zas as the default viewer** checked. Windows Settings opens so you can confirm it: Windows does not let any program do this on its own.
 
-The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-0.4.3.zip`: unzip it and drop a photo on `zas.exe`.
+The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-0.4.4.zip`: unzip it and drop a photo on `zas.exe`.
 
 ### HEIC and AVIF
 
@@ -104,6 +104,8 @@ Zas opens these with the decoders built into Windows. Windows 11 usually include
 |---|---|
 | HEIC | [HEIF Image Extension](https://apps.microsoft.com/detail/9pmmsr1cgpwg) (free) and [HEVC Video Extensions](https://apps.microsoft.com/detail/9nmzlz57r3t7) (paid) |
 | AVIF | [HEIF Image Extension](https://apps.microsoft.com/detail/9pmmsr1cgpwg) and [AV1 Video Extension](https://apps.microsoft.com/detail/9mvzqvxjbq9v) (both free) |
+
+Windows does not pass on the transparency of these two formats, so see-through areas look black.
 
 ## Controls
 

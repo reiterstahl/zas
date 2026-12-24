@@ -40,6 +40,18 @@ jobs:
           name: capturas
           path: capturas/
           retention-days: 7
+  parpadeo:
+    needs: compilar
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: zas
+          path: dist
+      - shell: powershell
+        run: ./tools/probar-parpadeo.ps1
   formatos:
     needs: compilar
     strategy:

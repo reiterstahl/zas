@@ -17,8 +17,11 @@ use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Vista, abrir_completa, enca
 pub const PACIENCIA: Duration = Duration::from_millis(150);
 /// Con el efecto encendido hay algo por ver al final: conviene aguantar un poco más.
 const PACIENCIA_CON_EFECTO: Duration = Duration::from_millis(400);
-/// Cuánto puede hacer esperar la GPU a una foto lista, si hace falta para el efecto o el fondo.
+/// Cuánto puede hacer esperar la GPU a una foto lista, si hace falta para el efecto.
 const ESPERA_GPU: Duration = Duration::from_millis(250);
+/// Lo mismo para el fondo traslúcido. Es mucho a propósito: mostrarla antes, opaca, haría que el
+/// fondo cambie de golpe a la vista. Solo cubre a una GPU que no responde.
+const ESPERA_GPU_TRASLUCIDA: Duration = Duration::from_secs(3);
 const DURACION_ROTULO: Duration = Duration::from_millis(1400);
 const DURACION_AVISO: Duration = Duration::from_secs(5);
 const PASO_ZOOM: f64 = 1.25;
@@ -33,6 +36,8 @@ pub struct Opciones {
     /// Duración del efecto de apertura y punto de la pantalla del que sale la foto.
     pub efecto: Option<(Duration, POINT)>,
     pub aspecto: Aspecto,
+    /// Para las pruebas: hace de cuenta que la GPU tarda esto de más en estar lista.
+    pub demora_gpu: Duration,
 }
 
 /// Lo que los otros hilos le cuentan a la ventana.
@@ -84,6 +89,8 @@ pub struct App {
     fallos_gpu: u32,
     /// Ya se esperó bastante a la GPU: la foto se muestra sin ella.
     sin_esperar: bool,
+    /// La foto tardó y había que avisar, pero todavía no hay con qué mostrar el fondo traslúcido.
+    aviso_pendiente: bool,
     /// La ventana deja ver lo que hay detrás donde no se pinta nada.
     transparente: bool,
     /// Falta borrar lo que GDI haya dejado debajo del compositor.
@@ -116,6 +123,7 @@ impl App {
             gpu_pedida: false,
             fallos_gpu: 0,
             sin_esperar: false,
+            aviso_pendiente: false,
             transparente: false,
             por_vaciar: true,
             rotulo: None,
@@ -173,9 +181,8 @@ impl App {
             self.rotular(textos().sin_guardar.into());
         }
         if self.gpu.as_ref().is_some_and(|g| !g.es_compuesta()) && self.necesita_compositor() {
-            self.gpu = None; // se rehace por el compositor
-            self.soltar_texturas();
-            self.pedir_gpu();
+            // La actual sigue pintando hasta que llegue la que sale por el compositor.
+            self.pedir_otra_gpu();
         }
         if antes.color != nuevo.color && self.galeria.is_some() {
             // Las imágenes con partes transparentes se apoyan sobre el color nuevo.
@@ -269,8 +276,16 @@ impl App {
                         if compuesta && !g.es_compuesta() && self.fondo().1 < 1.0 && self.visible {
                             self.rotular(textos().sin_translucido.into());
                         }
-                        self.gpu = Some(g);
+                        let anterior = self.gpu.replace(g);
                         marcar("gpu");
+                        if anterior.is_some() {
+                            // Se suelta después de pintar con la nueva, para que no se note.
+                            self.soltar_texturas();
+                            if !self.vista.esta_ajustada() {
+                                self.pedir_completa();
+                            }
+                            self.pintar();
+                        }
                         if self.en_bienvenida() {
                             self.bienvenida = Some(Instant::now());
                         }
@@ -281,6 +296,7 @@ impl App {
                     }
                 }
                 self.avanzar(); // si se había perdido, la animación quedó esperando
+                self.avisar_espera();
                 self.presentar();
             }
             Mensaje::Completa(ruta, r) => {
@@ -328,12 +344,21 @@ impl App {
     }
 
     fn pedir_gpu(&mut self) {
-        if self.gpu.is_some() || self.gpu_pedida || self.fallos_gpu >= 3 {
+        if self.gpu.is_none() {
+            self.pedir_otra_gpu();
+        }
+    }
+
+    fn pedir_otra_gpu(&mut self) {
+        if self.gpu_pedida || self.fallos_gpu >= 3 {
             return;
         }
         self.gpu_pedida = true;
-        let buzon = self.buzon.clone();
-        std::thread::spawn(move || buzon.enviar(Mensaje::Gpu(Dispositivos::crear())));
+        let (buzon, demora) = (self.buzon.clone(), self.opciones.demora_gpu);
+        std::thread::spawn(move || {
+            std::thread::sleep(demora);
+            buzon.enviar(Mensaje::Gpu(Dispositivos::crear()));
+        });
     }
 
     fn leer_carpeta(&self) {
@@ -466,17 +491,42 @@ impl App {
     pub fn vencio(&mut self, temporizador: usize) {
         match temporizador {
             ventana::T_ESPERA if !self.visible && self.esperando.is_some() => {
-                self.mostrar_ventana();
-                self.preparar_lo_demas();
+                self.aviso_pendiente = true;
+                self.avisar_espera();
             }
             ventana::T_GPU if !self.visible => {
                 self.sin_esperar = true;
+                self.avisar_espera();
                 self.presentar();
             }
             ventana::T_ROTULO => self.rotulo = None,
             _ => {}
         }
         self.pintar();
+    }
+
+    /// Muestra la ventana sin la foto, porque está tardando.
+    fn avisar_espera(&mut self) {
+        if self.visible || !self.aviso_pendiente || self.esperando.is_none() {
+            return;
+        }
+        if self.esperar_gpu_traslucida() {
+            return;
+        }
+        self.mostrar_ventana();
+        self.preparar_lo_demas();
+    }
+
+    /// `true` si la ventana todavía no se puede mostrar traslúcida, pero falta poco para eso.
+    fn esperar_gpu_traslucida(&self) -> bool {
+        let esperar = self.opciones.aspecto.transparencia > 0
+            && self.gpu.is_none()
+            && self.gpu_pedida
+            && !self.sin_esperar;
+        if esperar {
+            ventana::temporizar(self.hwnd, ventana::T_GPU, ESPERA_GPU_TRASLUCIDA);
+        }
+        esperar
     }
 
     // --- Pintura -------------------------------------------------------------------------------
@@ -491,6 +541,9 @@ impl App {
             return;
         }
         if self.mostrada.is_none() && self.error.is_none() {
+            return;
+        }
+        if self.esperar_gpu_traslucida() {
             return;
         }
         if self.necesita_compositor() && self.gpu.is_none() && self.gpu_pedida && !self.sin_esperar
@@ -585,6 +638,11 @@ impl App {
 
     fn mostrar_ventana(&mut self) {
         self.visible = true;
+        if self.gpu.as_ref().is_some_and(Gpu::es_compuesta) {
+            // Aparece ya dibujada y transparente: al revés se vería un instante en negro.
+            self.pintar();
+            self.por_vaciar = true;
+        }
         ventana::mostrar(self.hwnd);
         self.pintar();
     }

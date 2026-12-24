@@ -128,9 +128,9 @@ fn leer_opciones(cursor: POINT) -> Opciones {
                 medicion = true;
             }
             Some("--efecto") => {
-                let ms = args.next().and_then(|v| v.to_str()?.parse().ok()).unwrap_or(0);
-                efecto = Some(Duration::from_millis(ms));
+                efecto = Some(milisegundos(args.next()));
             }
+            Some("--demora-gpu") => o.demora_gpu = milisegundos(args.next()),
             Some("--tiempos") => o.tiempos = args.next().map(PathBuf::from),
             // Absoluta, para poder leer su carpeta y compararla con lo que haya adentro.
             _ => o.foto = std::path::absolute(&a).ok().or(Some(a.into())),
@@ -144,6 +144,10 @@ fn leer_opciones(cursor: POINT) -> Opciones {
     let dura = efecto.or_else(|| preferencias::efecto().then_some(apertura::DURACION));
     o.efecto = dura.filter(|d| !d.is_zero()).map(|d| (d, cursor));
     o
+}
+
+fn milisegundos(argumento: Option<std::ffi::OsString>) -> Duration {
+    Duration::from_millis(argumento.and_then(|v| v.to_str()?.parse().ok()).unwrap_or(0))
 }
 
 /// La pantalla donde se hizo doble clic y el punto exacto.

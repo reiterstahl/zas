@@ -143,10 +143,23 @@ impl Compuesta {
             while comienzo.elapsed() < dura {
                 ventana::esperar_composicion();
             }
+            // El dibujo entra por debajo de la foto que llegó volando, que es igual, y ella se va
+            // recién cuando el dibujo ya está en pantalla. En un solo paso podía faltar un cuadro.
+            if !self.dibujo_puesto {
+                self.raiz.AddVisual(&self.dibujo, true, &self.telon)?;
+                self.dibujo_puesto = true;
+            }
+            // La opacidad quedó a cargo de la animación: hay que fijarla.
+            self.opacidad.SetOpacity2(fondo.1)?;
+            self.dc.Commit()?;
+            self.dc.WaitForCommitCompletion()?;
+            for _ in 0..2 {
+                ventana::esperar_composicion();
+            }
             self.raiz.RemoveVisual(lugar)?;
         }
         self.en_vuelo = None;
-        self.fondo = None; // la opacidad quedó a cargo de la animación: hay que fijarla
+        self.fondo = Some(fondo);
         self.confirmar(fondo)
     }
 

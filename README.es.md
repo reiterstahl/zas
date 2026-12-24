@@ -46,7 +46,7 @@ Es una meta, no una afirmación. Lo vamos a decir recién cuando lo demuestre un
 
 ## Estado
 
-**Beta:** versión 0.4.0. Ya sirve para usarlo todos los días y cada versión publicada se prueba en un Windows real, pero puede tener detalles por pulir. Si encontrás alguno, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
+**Beta:** versión 0.4.1. Ya sirve para usarlo todos los días y cada versión publicada se prueba en un Windows real, pero puede tener detalles por pulir. Si encontrás alguno, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
 
 El visor y el instalador siguen el idioma de Windows: español, o inglés para cualquier otro. También se elige desde el menú.
 
@@ -54,11 +54,11 @@ El visor y el instalador siguen el idioma de Windows: español, o inglés para c
 
 Necesita Windows 10 o posterior, de 64 bits.
 
-1. Descargá `Instalar-Zas-0.4.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
+1. Descargá `Instalar-Zas-0.4.1.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
-El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-0.4.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
+El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-0.4.1.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
 ### HEIC y AVIF
 

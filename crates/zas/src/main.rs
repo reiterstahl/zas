@@ -6,6 +6,7 @@
 //! El primer cuadro se pinta con GDI, que no espera a la tarjeta gráfica. La GPU se prepara
 //! después y toma el control para el zoom. `--pintor d3d11` obliga a esperarla, para comparar.
 //! `--efecto` fija la duración del efecto de apertura, o lo apaga con 0, sin mirar la preferencia.
+//! `--demora-gpu ms` simula una tarjeta gráfica lenta para arrancar; es para las pruebas.
 
 #[cfg(windows)]
 mod apertura;

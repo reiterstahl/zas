@@ -10,15 +10,17 @@ mod jpeg;
 pub mod marca;
 mod orientacion;
 mod paralelo;
+mod permiso;
 mod vista;
 
 pub use animacion::Animacion;
 pub use cargador::{Cargador, Resultado};
 pub use escalar::{estirar, reducir};
-pub use foto::{Error, Etapas, Formato, Foto, abrir, abrir_completa, nucleos, usar_sistema};
+pub use foto::{Error, Etapas, Formato, Foto, abrir, nucleos, usar_sistema};
 pub use galeria::{EXTENSIONES, Galeria};
 pub use jpeg::Factores;
 pub use orientacion::Orientacion;
+pub use permiso::{Paso, Permiso, reservar};
 pub use vista::{Rectangulo, Vista};
 
 /// Imagen en memoria, 4 bytes por píxel (BGRX), filas contiguas de arriba hacia abajo.

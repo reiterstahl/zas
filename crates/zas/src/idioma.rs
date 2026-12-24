@@ -180,6 +180,7 @@ pub fn no_se_pudo_abrir(ruta: &Path, e: &Error) -> String {
         Error::FaltaCodec(Formato::Avif) => t.falta_avif.into(),
         // Lo que diga Windows, que ya viene en el idioma de Windows.
         Error::Lectura(e) => e.clone(),
+        Error::Cancelada => String::new(),
     };
     format!("{} {nombre}: {motivo}", t.no_se_pudo_abrir)
 }

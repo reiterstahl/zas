@@ -1,7 +1,7 @@
 //! GIF, WebP y PNG animados: un hilo prepara cada cuadro y lo entrega cuando le toca.
 
 use crate::color::Perfil;
-use crate::foto::{a_mapa, limites};
+use crate::foto::{a_mapa, apoyar, limites};
 use crate::{Error, Mapa};
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
 use image::{AnimationDecoder, Frame, Frames, ImageDecoder, ImageFormat, guess_format};
@@ -128,9 +128,12 @@ fn reproducir(
         // Si se corta por la mitad, se repite lo que se pudo leer.
         for cuadro in cuadros.map_while(Result::ok) {
             let dura = duracion(&cuadro);
-            let mut mapa = a_mapa(cuadro.into_buffer(), true, fondo);
+            let (mut mapa, opaca) = a_mapa(cuadro.into_buffer());
             if let Some(p) = &perfil {
                 p.aplicar(&mut mapa);
+            }
+            if !opaca {
+                apoyar(&mut mapa, fondo);
             }
             if !esperar_hasta(c, toca) {
                 return Ok(());

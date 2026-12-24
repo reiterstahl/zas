@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, pose};
-use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Vista, abrir_completa, encajar};
+use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Vista, encajar};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 pub const PACIENCIA: Duration = Duration::from_millis(150);
@@ -62,7 +62,8 @@ pub enum Mensaje {
     FotoLista,
     Carpeta(Galeria),
     Gpu(windows::core::Result<Dispositivos>),
-    Completa(PathBuf, Result<Foto, zas_nucleo::Error>),
+    /// El número es el del pedido.
+    Completa(u64, Result<Foto, zas_nucleo::Error>),
     /// La animación tiene un cuadro para mostrar.
     Cuadro,
 }
@@ -77,7 +78,8 @@ struct Mostrada {
 /// La versión a escala real solo se carga cuando se hace zoom.
 enum Completa {
     No,
-    Pedida(Instant),
+    /// Desde cuándo, y con qué número: la respuesta a un pedido anterior ya no sirve.
+    Pedida(Instant, u64),
     Lista(Textura),
     Fallida,
 }
@@ -99,6 +101,8 @@ pub struct App {
     /// El texto y su motivo.
     error: Option<(String, zas_nucleo::Error)>,
     esperando: Option<Instant>,
+    /// Cuántas veces se pidió una versión a escala real.
+    pedidos: u64,
     vista: Vista,
     tamano: (usize, usize),
     gpu: Option<Gpu>,
@@ -141,6 +145,7 @@ impl App {
             animacion: None,
             error: None,
             esperando: None,
+            pedidos: 0,
             vista: Vista::nueva(tamano, (1, 1)),
             tamano,
             gpu: None,
@@ -212,9 +217,7 @@ impl App {
             }
             self.animacion = None;
             self.pedir();
-            if !self.vista.esta_ajustada() {
-                self.pedir_completa();
-            }
+            self.completar();
         }
         self.pintar();
     }
@@ -244,6 +247,8 @@ impl App {
                 let misma = self.mostrada.as_ref().is_some_and(|m| m.ruta == ruta);
                 if misma && self.mostrada.as_ref().is_some_and(|m| Arc::ptr_eq(&m.foto, &foto)) {
                     self.esperando = None;
+                    // Pudo cancelarse mientras se miraba otra.
+                    self.completar();
                     return;
                 }
                 let ruta = ruta.to_path_buf();
@@ -308,9 +313,7 @@ impl App {
                         if habia {
                             // Se suelta después de pintar con la nueva, para que no se note.
                             self.soltar_texturas();
-                            if !self.vista.esta_ajustada() {
-                                self.pedir_completa();
-                            }
+                            self.completar();
                             self.pintar();
                         }
                         if self.en_bienvenida() {
@@ -325,13 +328,20 @@ impl App {
                 self.avisar_espera();
                 self.presentar();
             }
-            Mensaje::Completa(ruta, r) => {
+            Mensaje::Completa(pedido, r) => {
                 let (Some(m), Some(gpu)) = (&mut self.mostrada, &self.gpu) else { return };
-                if m.ruta == ruta {
-                    let textura = r.ok().and_then(|f| gpu.subir(&f.mapa).ok());
-                    m.completa = textura.map_or(Completa::Fallida, Completa::Lista);
-                    self.pintar();
+                if !matches!(m.completa, Completa::Pedida(_, p) if p == pedido) {
+                    return;
                 }
+                m.completa = match r {
+                    Err(zas_nucleo::Error::Cancelada) => Completa::No,
+                    r => r
+                        .ok()
+                        .and_then(|f| gpu.subir(&f.mapa).ok())
+                        .map_or(Completa::Fallida, Completa::Lista),
+                };
+                self.completar();
+                self.pintar();
             }
             Mensaje::Cuadro => self.avanzar(),
         }
@@ -389,19 +399,26 @@ impl App {
         std::thread::spawn(move || buzon.enviar(Mensaje::Carpeta(Galeria::de_carpeta(&ruta))));
     }
 
-    fn pedir_completa(&mut self) {
+    /// Pide la versión a escala real, si se está mirando ampliada y todavía falta.
+    fn completar(&mut self) {
+        if self.vista.esta_ajustada() {
+            return;
+        }
         let (Some(m), Some(gpu)) = (&mut self.mostrada, &self.gpu) else { return };
+        // Puede seguir a la vista la anterior, mientras carga otra.
+        if self.galeria.as_ref().is_none_or(|g| g.actual() != m.ruta) {
+            return;
+        }
         let entera = (m.foto.mapa.ancho, m.foto.mapa.alto) == m.foto.original;
         // Los cuadros de una animación ya vienen a escala real.
         if entera || m.foto.animada || !matches!(m.completa, Completa::No) {
             return;
         }
-        m.completa = Completa::Pedida(Instant::now());
-        let (ruta, buzon, max) = (m.ruta.clone(), self.buzon.clone(), gpu.max_lado());
-        let color = self.opciones.aspecto.color;
-        std::thread::spawn(move || {
-            let r = abrir_completa(&ruta, max, color);
-            buzon.enviar(Mensaje::Completa(ruta, r));
+        self.pedidos += 1;
+        let (pedido, buzon) = (self.pedidos, self.buzon.clone());
+        m.completa = Completa::Pedida(Instant::now(), pedido);
+        self.cargador.completa(m.ruta.clone(), gpu.max_lado(), move |r| {
+            buzon.enviar(Mensaje::Completa(pedido, r))
         });
         ventana::temporizar(self.hwnd, ventana::T_ESPERA, PACIENCIA);
     }
@@ -460,9 +477,7 @@ impl App {
         }
         let centro = (self.tamano.0 as f64 / 2.0, self.tamano.1 as f64 / 2.0);
         self.vista.escalar_en(punto.unwrap_or(centro), escala);
-        if !self.vista.esta_ajustada() {
-            self.pedir_completa();
-        }
+        self.completar();
         self.rotular(porcentaje(self.vista.escala()));
         self.pintar();
     }
@@ -705,7 +720,7 @@ impl App {
         };
 
         let completa = match &self.mostrada {
-            Some(Mostrada { completa: Completa::Pedida(desde), .. }) => Some(*desde),
+            Some(Mostrada { completa: Completa::Pedida(desde, _), .. }) => Some(*desde),
             _ => None,
         };
         let mut foto = None;

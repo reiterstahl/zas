@@ -74,7 +74,7 @@ espera_alternancia() {
 
 formatos() {
   mkdir -p /tmp/f; cp /tools/muestras/* /tmp/f/
-  # Orden de la carpeta: girada.avif, girada.heic, mueve.gif, mueve.webp, p3.avif, p3.heic, p3.jpg
+  # Orden de la carpeta: girada.avif, girada.heic, mueve.gif, mueve.webp, nada.avif, p3.avif, p3.heic, p3.jpg
   (wine zas.exe 'Z:\tmp\f\mueve.gif' &)
   espera_titulo 'mueve.gif - Zas'; sleep 2; espera_alternancia gif
   tecla Right; espera_titulo 'mueve.webp - Zas'; espera_alternancia webp
@@ -89,6 +89,29 @@ formatos() {
   espera_titulo 'girada.heic - Zas'; sleep 2; foto formatos-espanol
   xdotool mousemove 960 700 click 3; foto formatos-menu-espanol; tecla Escape; sleep 0.5
   cierra; echo LISTO
+}
+
+# Ampliar y cambiar de foto enseguida cancela la versión a escala real; al volver tiene que cargarse igual.
+vaiven() {
+  mkdir -p /tmp/v; cd /tmp/v
+  # Rayas de un píxel: solo a escala real se ven blancas y negras; reducidas son grises.
+  convert -size 6000x4000 tile:<(convert -size 1x1 xc:black xc:white +append png:-) -depth 8 a.png
+  convert -size 6000x4000 xc:'#0000ff' -depth 8 PNG24:b.png
+  cd /tmp; (wine zas.exe 'Z:\tmp\v\a.png' &)
+  espera_titulo 'a.png - Zas'; sleep 2.5
+  local i j par
+  for i in 1 2 3 4 5; do
+    xdotool key --clearmodifiers --delay $((i * 15)) 1 Right Left 1 Right Left
+    espera_titulo 'a.png - Zas'; tecla 1
+    for j in $(seq 50); do
+      par=$(import -window root -crop 2x1+960+540 -depth 8 rgb:- | od -An -tx1 | tr -d ' \n')
+      case $par in 000000ffffff | ffffff000000) break ;; esac; sleep 0.1
+    done
+    [ "$j" -lt 50 ] || echo "FALLA: vuelta $i: no llegó la escala real ($par)"
+    tecla Right; espera_titulo 'b.png - Zas'; espera_color "vuelta $i, la otra" 960 540 0000ff
+    tecla Left; espera_titulo 'a.png - Zas'
+  done
+  foto vaiven; cierra; echo LISTO
 }
 
 zoom() {

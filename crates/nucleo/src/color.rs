@@ -64,7 +64,7 @@ impl Perfil {
     }
 
     /// Cambia los colores en el lugar. En una de tintas, los cuatro bytes son C, M, Y y K, con 255
-    /// para el máximo de tinta; a la salida son BGRX, igual que las demás.
+    /// para el máximo de tinta; a la salida son BGRX. En las demás, el cuarto byte queda como estaba.
     pub fn aplicar(&self, m: &mut Mapa) {
         let fila = m.ancho.max(1) * 4;
         let hilos = crate::nucleos().min(m.bgrx.len() / (256 * 1024) + 1);
@@ -95,9 +95,10 @@ impl Perfil {
             if self.cambio.transform(&entrada, &mut salida).is_err() {
                 continue; // queda con los colores del archivo
             }
+            let tintas = self.clase == Clase::Tintas;
             for (p, &[r, g, b, _]) in f.as_chunks_mut::<4>().0.iter_mut().zip(salida.as_chunks().0)
             {
-                *p = [b, g, r, 255];
+                *p = [b, g, r, if tintas { 255 } else { p[3] }];
             }
         }
     }

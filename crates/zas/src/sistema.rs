@@ -8,17 +8,17 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Imaging::*;
 use windows::core::{GUID, HRESULT, Interface, Result, s, w};
-use zas_nucleo::{Error, Formato, Mapa};
+use zas_nucleo::{Error, Formato, Mapa, Permiso, reservar};
 
 /// Está la extensión de HEIF, pero no el códec de video que usa por dentro.
 const SIN_TRANSFORMADOR: HRESULT = HRESULT(0xC00D_5212_u32 as i32);
 const MAX_PIXELES: u64 = 256 * 1024 * 1024;
 
 /// Windows la entrega ya derecha, pero con los colores del archivo.
-pub fn abrir(datos: &[u8], fondo: [u8; 3]) -> std::result::Result<Mapa, Error> {
+pub fn abrir(datos: &[u8], permiso: Permiso) -> std::result::Result<Mapa, Error> {
     let formato = formato(datos).ok_or(Error::Danada)?;
-    decodificar(datos, fondo).map_err(|f| match f {
-        Fallo::MuyGrande(w, h) => Error::MuyGrande(w as usize, h as usize),
+    decodificar(datos, permiso).map_err(|f| match f {
+        Fallo::Zas(e) => e,
         Fallo::Windows(e) => {
             ventana::registrar(&format!("{formato:?}: {e}"));
             match e.code() {
@@ -49,7 +49,7 @@ fn formato(datos: &[u8]) -> Option<Formato> {
 }
 
 enum Fallo {
-    MuyGrande(u32, u32),
+    Zas(Error),
     Windows(windows::core::Error),
 }
 
@@ -59,7 +59,7 @@ impl From<windows::core::Error> for Fallo {
     }
 }
 
-fn decodificar(datos: &[u8], fondo: [u8; 3]) -> std::result::Result<Mapa, Fallo> {
+fn decodificar(datos: &[u8], permiso: Permiso) -> std::result::Result<Mapa, Fallo> {
     // SAFETY: `datos` vive más que el flujo que lo lee, y `CopyPixels` recibe el largo del búfer.
     unsafe {
         let fabrica = fabrica()?;
@@ -74,35 +74,22 @@ fn decodificar(datos: &[u8], fondo: [u8; 3]) -> std::result::Result<Mapa, Fallo>
         let (mut w, mut h) = (0, 0);
         cuadro.GetSize(&mut w, &mut h)?;
         if w as u64 * h as u64 > MAX_PIXELES {
-            return Err(Fallo::MuyGrande(w, h));
+            return Err(Fallo::Zas(Error::MuyGrande(w as usize, h as usize)));
         }
+        let (ancho, alto) = (w as usize, h as usize);
+        reservar(permiso, ancho * alto * 4, (ancho, alto)).map_err(Fallo::Zas)?;
         let c = fabrica.CreateFormatConverter()?;
         c.Initialize(
             &cuadro,
-            &GUID_WICPixelFormat32bppPBGRA,
+            &GUID_WICPixelFormat32bppBGRA,
             WICBitmapDitherTypeNone,
             None,
             0.0,
             WICBitmapPaletteTypeCustom,
         )?;
-        let (ancho, alto) = (w as usize, h as usize);
         let mut bgrx = vec![0u8; ancho * alto * 4];
         c.CopyPixels(std::ptr::null(), w * 4, &mut bgrx)?;
-        apoyar(&mut bgrx, fondo);
         Ok(Mapa { ancho, alto, bgrx })
-    }
-}
-
-/// Apoya sobre el fondo las partes transparentes. Los colores ya vienen multiplicados por su alfa.
-fn apoyar(bgrx: &mut [u8], [r, g, b]: [u8; 3]) {
-    for p in bgrx.as_chunks_mut::<4>().0 {
-        let falta = 255 - p[3] as u32;
-        if falta > 0 {
-            for (c, f) in p.iter_mut().zip([b, g, r]) {
-                *c = (*c as u32 + (f as u32 * falta + 127) / 255).min(255) as u8;
-            }
-            p[3] = 255;
-        }
     }
 }
 

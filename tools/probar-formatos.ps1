@@ -55,6 +55,9 @@ foreach ($ext in 'heic', 'avif', 'jpg') {
   }
   if ($ext -ne $Falta) { Abre "p3.$ext"; $c = Punto $mx $my; Exige (Cerca $c 209 147 91 5) "$ext con perfil Display P3: $c"; Cierra }
 }
+# Izquierda transparente, derecha pintada, con perfil P3: el fondo tiene que quedar con su color.
+Abre 'nada.avif'; $i = Punto ($mx - 100) $my; $d = Punto ($mx + 100) $my
+Exige ((Cerca $i 22 24 29 1) -and (Cerca $d 209 147 91 5)) "avif con transparencia: $i $d"; Cierra
 foreach ($f in 'mueve.gif', 'mueve.webp') {
   Abre $f; $vistos = @(); $reloj = [Diagnostics.Stopwatch]::StartNew(); $cambios = @()
   while ($reloj.ElapsedMilliseconds -lt 4200) {

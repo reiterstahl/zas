@@ -1,6 +1,6 @@
 use crate::color::Perfil;
-use crate::{Error, Mapa, encajar, paralelo};
-use turbojpeg::{Colorspace, Decompressor, Image, PixelFormat, ScalingFactor};
+use crate::{Error, Mapa, Permiso, encajar, paralelo, reservar};
+use turbojpeg::{Colorspace, Decompressor, Image, PixelFormat, ScalingFactor, Subsamp};
 
 /// Tope de píxeles que se aceptan decodificar, para que un archivo malicioso no agote la memoria.
 pub const MAX_PIXELES: usize = 256 * 1024 * 1024;
@@ -34,6 +34,7 @@ pub fn decodificar(
     factores: Factores,
     hilos: usize,
     icc: Option<&[u8]>,
+    permiso: Permiso,
 ) -> Result<(Mapa, (usize, usize)), Error> {
     let mut d = Decompressor::new().map_err(|_| Error::Danada)?;
     // Una foto cortada o con daños leves se muestra hasta donde se pueda.
@@ -53,9 +54,13 @@ pub fn decodificar(
     d.set_scaling_factor(factor).map_err(|_| Error::Danada)?;
 
     let (ancho, alto) = (factor.scale(original.0), factor.scale(original.1));
-    if ancho.saturating_mul(alto) > MAX_PIXELES {
+    // Un progresivo se arma entero en memoria, por más que se pida reducido.
+    let enteros = if cabecera.is_progressive { original.0 * original.1 } else { 0 };
+    if ancho.saturating_mul(alto).max(enteros) > MAX_PIXELES {
         return Err(Error::MuyGrande(original.0, original.1));
     }
+    let por_pixel = if cabecera.subsamp == Subsamp::Sub2x2 { 3 } else { 6 };
+    reservar(permiso, ancho * alto * 4 + enteros * por_pixel, original)?;
     let cmyk = matches!(cabecera.colorspace, Colorspace::CMYK | Colorspace::YCCK);
     if !cmyk && let Some(mapa) = paralelo::decodificar(jpeg, factor, hilos) {
         return Ok((mapa, original));

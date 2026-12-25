@@ -147,6 +147,21 @@ The defaults are the fastest combination. Transparency and the opening effect ad
 5. **The next photo is already there.** Neighbors are decoded in the background, on threads that never hold up the current one.
 6. **Libraries load only when used.** Direct3D, Direct2D and DirectWrite are not loaded at startup.
 
+## How we test it
+
+Being fast is worth nothing if a photo looks wrong or a damaged file closes the viewer. This is what version 1.0.0 went through:
+
+| Test | What it checks | Result |
+|---|---|---|
+| Real photos | 110 JPEGs from real cameras and phones, compared with [Pillow](https://python-pillow.org), an independent decoder: size, orientation and colors | All 110 match |
+| Random files | More than 7 million damaged or made-up files thrown at the decoders | Found a damaged PNG that could close Zas. Fixed, and it has not failed since |
+| Parallel JPEG | Every strip decoded on several cores against the same photo decoded in order | Identical, pixel by pixel |
+| Real Windows | Installs, opens, zooms, rotates, moves the window and uninstalls, like a person would, on Windows Server. HEIC, AVIF, color profiles and animations, also on Windows 11 | Passes |
+| Flicker | Watches the screen during 36 openings, with every background and effect, and with a slow graphics card | No flicker |
+| Speed | JPEG decoding against the previous version, with 12, 24 and 45 MP photos | Same speed as 0.4.4 |
+
+The random-file test runs again every week. Everything is in this repository: see [Build](#build) to repeat it.
+
 ## Technology
 
 | Technology | What it does here |

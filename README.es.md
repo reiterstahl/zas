@@ -147,6 +147,21 @@ De fábrica viene la combinación más rápida. La transparencia y el efecto de 
 5. **La siguiente ya está lista.** Las vecinas se decodifican en segundo plano, en hilos que nunca demoran a la actual.
 6. **Las bibliotecas se cargan al usarlas.** Direct3D, Direct2D y DirectWrite no se cargan al arrancar.
 
+## Cómo lo probamos
+
+De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el visor. Por esto pasó la versión 1.0.0:
+
+| Prueba | Qué comprueba | Resultado |
+|---|---|---|
+| Fotos reales | 110 JPEG de cámaras y celulares reales, comparados con [Pillow](https://python-pillow.org), un decodificador independiente: tamaño, orientación y colores | Coinciden las 110 |
+| Archivos al azar | Más de 7 millones de archivos dañados o inventados contra los decodificadores | Encontró un PNG dañado que podía cerrar Zas. Corregido, y no volvió a fallar |
+| JPEG en paralelo | Cada franja decodificada en varios núcleos contra la misma foto decodificada de corrido | Idénticas, píxel por píxel |
+| Windows real | Instala, abre, amplía, gira, mueve la ventana y desinstala, como lo haría una persona, en Windows Server. HEIC, AVIF, perfiles de color y animaciones, también en Windows 11 | Pasa |
+| Parpadeo | Mira la pantalla durante 36 aperturas, con cada fondo y efecto, y con una tarjeta gráfica lenta | Sin parpadeos |
+| Velocidad | Decodificar JPEG contra la versión anterior, con fotos de 12, 24 y 45 MP | Igual que la 0.4.4 |
+
+La prueba con archivos al azar se repite todas las semanas. Está todo en este repositorio: en [Compilar](#compilar) se explica cómo repetirla.
+
 ## Tecnologías
 
 | Tecnología | Para qué se usa |

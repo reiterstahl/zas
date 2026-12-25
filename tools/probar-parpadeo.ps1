@@ -55,7 +55,7 @@ function Tecla([byte]$k) { [M]::keybd_event($k, 0, 0, 0); [M]::keybd_event($k, 0
 # Abre el menú en una esquina, lejos de la fila que se mira, y elige «Mucha (60 %)».
 function Elegir-Transparencia {
   [void][M]::SetCursorPos($P.Width - 5, 5); [M]::mouse_event(8, 0, 0, 0, 0); [M]::mouse_event(16, 0, 0, 0, 0); Start-Sleep -Milliseconds 500
-  foreach ($k in 0x28, 0x28, 0x28, 0x27, 0x28, 0x28, 0x28) { Tecla $k }
+  foreach ($k in 0x28, 0x28, 0x28, 0x28, 0x27, 0x28, 0x28, 0x28) { Tecla $k }
   [M]::keybd_event(0x0D, 0, 0, 0); [M]::keybd_event(0x0D, 0, 2, 0) }
 # El fondo es rojo puro: opaco se ve 255,0,0 y al 60 % sobre el verde, 102,120,0. Negro no tiene que haber nunca.
 function Prueba($nombre, $transparencia, $opciones, $fotos = @('a.png', 'b.jpg'), [switch]$PorMenu) {

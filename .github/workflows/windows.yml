@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
   push:
     branches: ["prueba-windows/**"]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+    paths-ignore: ["docs/**", "**.md"]
 permissions:
   contents: read
 concurrency:
@@ -21,7 +24,8 @@ jobs:
         with:
           name: zas
           path: dist/
-          retention-days: 7
+          # Las próximas versiones se miden contra esta.
+          retention-days: 30
   probar:
     needs: compilar
     runs-on: windows-latest
@@ -84,3 +88,36 @@ jobs:
           name: capturas-${{ matrix.os }}
           path: capturas/
           retention-days: 7
+  # Abre por turnos la versión nueva, la anterior, una copia de la anterior y la última estable.
+  # Los tiempos de estas máquinas no sirven como marca; la diferencia entre versiones, sí.
+  velocidad:
+    needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        modo: [gdi, traslucido, efecto]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+      - uses: actions/download-artifact@v4
+        with:
+          name: zas
+          path: dist
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/referencias.sh medir
+      - shell: powershell
+        run: ./tools/probar-velocidad.ps1 -Modo ${{ matrix.modo }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: velocidad-${{ matrix.modo }}
+          path: medir/resultados/
+          retention-days: 30

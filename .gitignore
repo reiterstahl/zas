@@ -5,3 +5,5 @@
 /resultados
 /fuzz/artifacts
 /fuzz/target
+/medir
+__pycache__

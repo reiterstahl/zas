@@ -9,6 +9,8 @@ public static class V {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  public static int AlFrente() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return (int)p; }
 }
 '@
 [void][V]::SetProcessDPIAware()
@@ -26,14 +28,19 @@ function Cerca($c, $r, $g, $b, $tol) {
   [Math]::Abs($c.R - $r) -le $tol -and [Math]::Abs($c.G - $g) -le $tol -and [Math]::Abs($c.B - $b) -le $tol }
 # Las máquinas de GitHub abren ventanas por su cuenta: se apartan antes de cada foto.
 $escritorio = New-Object -ComObject Shell.Application
-function Abre($archivo) {
+function Abre($archivo, $intento = 1) {
   $escritorio.MinimizeAll(); Start-Sleep -Milliseconds 400
   $script:visor = Start-Process "$raiz\dist\zas.exe" -ArgumentList "`"$raiz\tools\muestras\$archivo`"" -PassThru
   foreach ($i in 1..200) { if ([V]::FindWindow('Zas', "$archivo - Zas") -ne 0) { break }; Start-Sleep -Milliseconds 50 }
   Start-Sleep -Milliseconds 2500; $b = Captura 0 0 $P.Width $P.Height; $b.Save("$cap\$archivo.png"); $e = $b.GetPixel(4, $P.Height - 8); $b.Dispose()
   # A pantalla completa tapa la barra de tareas, y el teclado es suyo.
-  $alFrente = [V]::GetForegroundWindow() -eq [V]::FindWindow('Zas', "$archivo - Zas")
-  Exige ((Cerca $e 22 24 29 1) -and $alFrente) "$archivo ocupa toda la pantalla: $e, al frente $alFrente" }
+  $frente = (Get-Process -Id ([V]::AlFrente()) -ErrorAction SilentlyContinue).ProcessName
+  # En Windows 11 ARM, la búsqueda se abre sola y tapa a cualquier programa.
+  if ($frente -in 'SearchHost', 'StartMenuExperienceHost' -and $intento -lt 4) {
+    Write-Host "aviso: $frente tapó a $archivo; se cierra y se repite"
+    Stop-Process -Name $frente -Force -ErrorAction SilentlyContinue; Cierra; Start-Sleep 2
+    Abre $archivo ($intento + 1); return }
+  Exige ((Cerca $e 22 24 29 1) -and $frente -eq 'zas') "$archivo ocupa toda la pantalla: $e, al frente $frente" }
 function Cierra { if (-not $script:visor.HasExited) { $script:visor.Kill(); $script:visor.WaitForExit() }; Start-Sleep -Milliseconds 300 }
 
 if (-not (Test-Path HKCU:\Software\Zas)) { New-Item HKCU:\Software\Zas | Out-Null }

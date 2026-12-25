@@ -9,9 +9,9 @@
 
 Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto aparezca *ya*.
 
-**[⬇ Descargar Zas 1.0.0 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Instalar-Zas-1.0.0.exe)**
+**[⬇ Descargar Zas 1.1.0 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.1.0/Instalar-Zas-1.1.0.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Zas-portable-1.0.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.1.0/Zas-portable-1.1.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
@@ -113,7 +113,7 @@ Corridas anteriores, en la PC de escritorio: [Zas 0.4.3](docs/resultados/2026-12
 
 ## Estado
 
-**Estable:** versión 1.0.0. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
+**Estable:** versión 1.1.0. Los tiempos de arriba son de la 1.0.0; la 1.1.0 todavía no se midió en esas PC. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
 
 El visor y el instalador siguen el idioma de Windows: español, o inglés para cualquier otro. También se elige desde el menú.
 
@@ -121,11 +121,11 @@ El visor y el instalador siguen el idioma de Windows: español, o inglés para c
 
 Necesita Windows 10 o posterior, de 64 bits.
 
-1. Descargá `Instalar-Zas-1.0.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
+1. Descargá `Instalar-Zas-1.1.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
-El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.0.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
+El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.1.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
 ### HEIC y AVIF
 

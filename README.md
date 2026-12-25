@@ -9,9 +9,9 @@
 
 A simple image viewer for Windows with one obsession: showing your photo *now*.
 
-**[⬇ Download Zas 1.0.0 for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Instalar-Zas-1.0.0.exe)**
+**[⬇ Download Zas 1.1.0 for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.1.0/Instalar-Zas-1.1.0.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Zas-portable-1.0.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.1.0/Zas-portable-1.1.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -113,7 +113,7 @@ Earlier runs, on the desktop: [Zas 0.4.3](docs/resultados/2026-12-24-zas-0.4.3.c
 
 ## Status
 
-**Stable:** version 1.0.0. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues).
+**Stable:** version 1.1.0. The benchmarks above are from 1.0.0; 1.1.0 has not been measured on those PCs yet. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues).
 
 The viewer and the installer follow your Windows language: Spanish, or English for any other. You can also choose it from the menu.
 
@@ -121,11 +121,11 @@ The viewer and the installer follow your Windows language: Spanish, or English f
 
 Requires 64-bit Windows 10 or later.
 
-1. Download `Instalar-Zas-1.0.0.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
+1. Download `Instalar-Zas-1.1.0.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
 2. Choose whether you want the opening effect.
 3. On the last page, leave **Choose Zas as the default viewer** checked. Windows Settings opens so you can confirm it: Windows does not let any program do this on its own.
 
-The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.0.0.zip`: unzip it and drop a photo on `zas.exe`.
+The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.1.0.zip`: unzip it and drop a photo on `zas.exe`.
 
 ### HEIC and AVIF
 

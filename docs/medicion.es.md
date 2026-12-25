@@ -41,6 +41,8 @@ Los resultados quedan en `resultados/`:
 - `detalles.csv`: con `--detalle`, las tres aperturas extra de cada visor.
 - `etapas-*.txt`: el desglose interno de Zas. Las marcas van en ms desde que Windows crea el proceso; con `dura_`, lo que tomó cada etapa.
 
+Para investigar un cambio de rendimiento, consultá el [plan de experimentos](plan-rendimiento.es.md). Incluye una [comparación de dos ejecutables](plan-rendimiento.es.md#cómo-comparar-dos-versiones) y controles de calidad de imagen.
+
 ## Limitaciones
 
 - Zas abre a pantalla completa y otros en ventana: Zas pinta más píxeles.

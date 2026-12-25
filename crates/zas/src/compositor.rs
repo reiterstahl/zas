@@ -173,14 +173,19 @@ impl Compuesta {
         Ok(())
     }
 
-    /// Suelta la animación, la espera y deja puesto el dibujo.
-    pub fn volar(&mut self, dura: Duration, fondo: ([u8; 3], f32)) -> Result<()> {
-        let Some(lugar) = self.en_vuelo.clone() else { return Ok(()) };
+    pub fn iniciar_vuelo(&self) -> Result<()> {
         unsafe {
             self.dc.Commit()?;
-            self.dc.WaitForCommitCompletion()?;
+            self.dc.WaitForCommitCompletion()
+        }
+    }
+
+    /// Espera solo lo que queda de la animación y deja puesto el dibujo.
+    pub fn terminar_vuelo(&mut self, falta: Duration, fondo: ([u8; 3], f32)) -> Result<()> {
+        let Some(lugar) = self.en_vuelo.clone() else { return Ok(()) };
+        unsafe {
             let comienzo = Instant::now();
-            while comienzo.elapsed() < dura {
+            while comienzo.elapsed() < falta {
                 ventana::esperar_composicion();
             }
             // La opacidad quedó a cargo de la animación: hay que fijarla.

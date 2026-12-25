@@ -647,10 +647,27 @@ impl App {
         }
         marcar("foto");
         if let Some(dura) = self.despegar() {
-            self.mostrar_ventana();
+            // El compositor ya tiene su propia foto. Mientras la anima hay tiempo
+            // para preparar el cuadro definitivo, que queda oculto hasta el relevo.
+            self.visible = true;
+            self.transparente = true;
+            ventana::transparentar(self.hwnd, true);
+            gdi::vaciar(self.hwnd, self.tamano);
+            ventana::mostrar(self.hwnd);
+            marcar("inicio_efecto");
             let fondo = self.fondo();
-            if self.gpu.as_mut().is_some_and(|g| g.volar(dura, fondo).is_err()) {
+            if self.gpu.as_ref().is_some_and(|g| g.iniciar_vuelo().is_err()) {
                 self.perder_gpu();
+            }
+            let comienzo = Instant::now();
+            self.pintar();
+            let falta = dura.saturating_sub(comienzo.elapsed());
+            if self.gpu.as_mut().is_some_and(|g| g.terminar_vuelo(falta, fondo).is_err()) {
+                self.perder_gpu();
+            }
+            if self.gpu.is_none() {
+                // Se perdió durante el dibujo o el relevo. Cubrir la espera con GDI.
+                self.pintar();
             }
             marcar("vuelo_compositor");
         } else {

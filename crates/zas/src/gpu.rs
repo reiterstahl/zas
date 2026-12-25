@@ -235,9 +235,14 @@ impl Gpu {
             .is_ok()
     }
 
-    pub fn volar(&mut self, dura: Duration, fondo: ([u8; 3], f32)) -> Result<()> {
+    pub fn iniciar_vuelo(&self) -> Result<()> {
+        let Salida::Compuesta { c, .. } = &self.salida else { return Ok(()) };
+        c.iniciar_vuelo()
+    }
+
+    pub fn terminar_vuelo(&mut self, falta: Duration, fondo: ([u8; 3], f32)) -> Result<()> {
         let Salida::Compuesta { c, .. } = &mut self.salida else { return Ok(()) };
-        c.volar(dura, fondo)
+        c.terminar_vuelo(falta, fondo)
     }
 
     pub fn redimensionar(&mut self, tamano: (usize, usize)) -> Result<()> {

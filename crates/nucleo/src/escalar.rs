@@ -326,6 +326,15 @@ fn tramos(origen: usize, destino: usize) -> Vec<Tramo> {
 /// `destino` tiene filas de `paso` píxeles, de las que se usan `ancho`.
 pub fn estirar(origen: &Mapa, destino: &mut [u8], paso: usize, (ancho, alto): (usize, usize)) {
     assert!(ancho > 0 && ancho <= paso && destino.len() >= paso * alto * 4);
+    // El último cuadro del efecto de apertura ya está al tamaño de la foto.
+    if (ancho, alto) == (origen.ancho, origen.alto) {
+        for (fila, fuente) in
+            destino.chunks_exact_mut(paso * 4).zip(origen.bgrx.chunks_exact(ancho * 4)).take(alto)
+        {
+            fila[..ancho * 4].copy_from_slice(fuente);
+        }
+        return;
+    }
     // Posición en el origen en coma fija de 8 bits, alineando los centros de los píxeles.
     let puntos = |desde: usize, hasta: usize| -> Vec<(usize, usize, u32)> {
         (0..hasta)
@@ -449,6 +458,17 @@ mod pruebas {
                 assert!(salida == bien, "{o:?} a {d:?} de a {alto_franja}");
             }
         }
+    }
+
+    #[test]
+    fn copiar_a_igual_tamano_respeta_el_paso_y_el_alto() {
+        let m = Mapa { ancho: 3, alto: 2, bgrx: (0..24).collect() };
+        let mut destino = [255; 60];
+        estirar(&m, &mut destino, 5, (3, 2));
+        assert_eq!(&destino[..12], &m.bgrx[..12]);
+        assert_eq!(&destino[12..20], &[255; 8]);
+        assert_eq!(&destino[20..32], &m.bgrx[12..]);
+        assert_eq!(&destino[32..], &[255; 28]);
     }
 
     #[test]

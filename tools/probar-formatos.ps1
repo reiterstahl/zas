@@ -8,6 +8,7 @@ using System; using System.Runtime.InteropServices;
 public static class V {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 }
 '@
 [void][V]::SetProcessDPIAware()
@@ -29,7 +30,10 @@ function Abre($archivo) {
   $escritorio.MinimizeAll(); Start-Sleep -Milliseconds 400
   $script:visor = Start-Process "$raiz\dist\zas.exe" -ArgumentList "`"$raiz\tools\muestras\$archivo`"" -PassThru
   foreach ($i in 1..200) { if ([V]::FindWindow('Zas', "$archivo - Zas") -ne 0) { break }; Start-Sleep -Milliseconds 50 }
-  Start-Sleep -Milliseconds 2500; $b = Captura 0 0 $P.Width $P.Height; $b.Save("$cap\$archivo.png"); $b.Dispose() }
+  Start-Sleep -Milliseconds 2500; $b = Captura 0 0 $P.Width $P.Height; $b.Save("$cap\$archivo.png"); $e = $b.GetPixel(4, $P.Height - 8); $b.Dispose()
+  # A pantalla completa tapa la barra de tareas, y el teclado es suyo.
+  $alFrente = [V]::GetForegroundWindow() -eq [V]::FindWindow('Zas', "$archivo - Zas")
+  Exige ((Cerca $e 22 24 29 1) -and $alFrente) "$archivo ocupa toda la pantalla: $e, al frente $alFrente" }
 function Cierra { if (-not $script:visor.HasExited) { $script:visor.Kill(); $script:visor.WaitForExit() }; Start-Sleep -Milliseconds 300 }
 
 if (-not (Test-Path HKCU:\Software\Zas)) { New-Item HKCU:\Software\Zas | Out-Null }

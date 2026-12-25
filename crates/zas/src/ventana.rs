@@ -770,7 +770,9 @@ pub fn mostrar(hwnd: HWND) {
 pub fn mostrar_tapada(hwnd: HWND) -> bool {
     let puede = tapar(hwnd, true);
     if puede {
-        mostrar(hwnd);
+        // Sin activarla: Windows no toma en cuenta una ventana tapada para esconder la barra de
+        // tareas, y después no lo revisa.
+        unsafe { _ = ShowWindow(hwnd, SW_SHOWNA) };
     }
     puede
 }
@@ -779,6 +781,7 @@ pub fn mostrar_tapada(hwnd: HWND) -> bool {
 pub fn destapar(hwnd: HWND) {
     unsafe { _ = ValidateRect(Some(hwnd), None) };
     tapar(hwnd, false);
+    unsafe { _ = SetForegroundWindow(hwnd) };
 }
 
 fn tapar(hwnd: HWND, si: bool) -> bool {

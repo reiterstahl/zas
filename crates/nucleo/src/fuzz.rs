@@ -3,7 +3,7 @@
 use crate::animacion::{cuadros, puede_moverse};
 use crate::color::{Perfil, icc_de_heif, icc_de_jpeg};
 use crate::foto::interpretar;
-use crate::{Error, Mapa, Orientacion, Paso, paralelo};
+use crate::{Error, Mapa, Orientacion, Paso, paralelo, reducir};
 use turbojpeg::{Decompressor, Image, PixelFormat, ScalingFactor};
 
 /// Más que esto solo hace lenta la búsqueda.
@@ -24,7 +24,11 @@ pub fn jpeg(datos: &[u8]) -> bool {
     }
     let factor = ScalingFactor::new([8, 4, 2, 1, 3, 5, 6, 7][datos.len() % 8], 8);
     let hilos = 2 + datos.len() / 8 % 5;
-    let Some(m) = paralelo::repartir(datos, factor, hilos) else { return true };
+    let Some(m) = paralelo::repartir(datos, factor, hilos, None) else { return true };
+    // Achicada sobre la marcha tiene que dar lo mismo que después.
+    let d = ((m.ancho * 5 / 9).max(1), (m.alto * 4 / 7).max(1));
+    let achicada = paralelo::repartir(datos, factor, hilos, Some(d)).expect("antes se pudo");
+    assert!(achicada.bgrx == reducir(&m, d.0, d.1).bgrx, "achicada no coincide");
     d.set_scaling_factor(factor).unwrap();
     let (w, h) = (factor.scale(c.width), factor.scale(c.height));
     assert_eq!((m.ancho, m.alto), (w, h));

@@ -15,6 +15,7 @@
 //! después se descarta. Ante cualquier duda se devuelve `None` y se decodifica como siempre.
 
 use crate::Mapa;
+use crate::escalar::{Bordes, Reductor};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use turbojpeg::{ScalingFactor, raw};
@@ -23,14 +24,25 @@ use turbojpeg::{ScalingFactor, raw};
 const MINIMO: usize = 200 * 1024;
 const MAX_COMPONENTES: usize = 3;
 
-pub fn decodificar(jpeg: &[u8], factor: ScalingFactor, hilos: usize) -> Option<Mapa> {
+/// Con `destino`, además la achica: da lo mismo que `reducir` después, pero en menos tiempo.
+pub fn decodificar(
+    jpeg: &[u8],
+    factor: ScalingFactor,
+    hilos: usize,
+    destino: Option<(usize, usize)>,
+) -> Option<Mapa> {
     if hilos < 2 || jpeg.len() < MINIMO {
         return None;
     }
-    repartir(jpeg, factor, hilos)
+    repartir(jpeg, factor, hilos, destino)
 }
 
-pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize) -> Option<Mapa> {
+pub fn repartir(
+    jpeg: &[u8],
+    factor: ScalingFactor,
+    hilos: usize,
+    destino: Option<(usize, usize)>,
+) -> Option<Mapa> {
     let c = Cabecera::leer(jpeg)?;
     let cortes = if c.reinicio > 0 {
         Cortes::por_marcas(&c, &jpeg[c.datos..])?
@@ -46,7 +58,7 @@ pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize) -> Option<Mapa
     let vecinas = usize::from(c.v_max > 1 && (octavos > 4 || !c.color_a_la_mitad));
 
     // Más franjas que hilos: los núcleos no son todos igual de rápidos.
-    let franjas = (hilos * 2).min(c.filas / 2).max(1);
+    let franjas = (hilos * 3).min(c.filas / 2).max(1);
     let paso = cortes.paso(&c);
     let mut limites: Vec<usize> =
         (0..franjas).map(|i| i * c.filas / franjas / paso * paso).chain([c.filas]).collect();
@@ -55,12 +67,20 @@ pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize) -> Option<Mapa
         return None;
     }
 
-    let mut bgrx = vec![0u8; ancho * alto * 4];
+    // Cada hilo achica lo suyo apenas lo decodifica: sigue en su caché y nunca hace falta memoria
+    // para la foto entera.
+    let final_ = destino.unwrap_or((ancho, alto));
+    let reductor = destino.map(|d| Reductor::nuevo((ancho, alto), d));
+    let bordes = Bordes::default();
+    let pixel = |fila_de_bloques: usize| (fila_de_bloques * por_fila).min(alto);
+    let mas_alta = limites.windows(2).map(|l| pixel(l[1]) - pixel(l[0])).max()?;
+
+    let mut bgrx = vec![0u8; final_.0 * final_.1 * 4];
     let mut resto = bgrx.as_mut_slice();
     let mut trabajos = Vec::new();
     for l in limites.windows(2) {
-        let filas = if l[1] == c.filas { alto - l[0] * por_fila } else { (l[1] - l[0]) * por_fila };
-        let (mia, demas) = resto.split_at_mut(filas * ancho * 4);
+        let salen = |l| reductor.as_ref().map_or(pixel(l), |r| r.filas_antes_de(pixel(l)));
+        let (mia, demas) = resto.split_at_mut((salen(l[1]) - salen(l[0])) * final_.0 * 4);
         resto = demas;
         trabajos.push((l[0], l[1], mia));
     }
@@ -70,19 +90,36 @@ pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize) -> Option<Mapa
         for _ in 0..hilos.min(limites.len() - 1) {
             s.spawn(|| {
                 let d = Turbo::nuevo();
+                let mut propia = Vec::new();
                 while !fallo.load(Ordering::Relaxed) {
                     let Some((desde, hasta, salida)) = cola.lock().unwrap().next() else { return };
-                    let franja = cortes.armar(&c, desde, hasta, vecinas);
-                    if franja.is_none_or(|f| {
-                        d.decodificar(&f, factor, por_fila, ancho, salida).is_none()
-                    }) {
+                    let hecha = cortes.armar(&c, desde, hasta, vecinas).and_then(|f| {
+                        let Some(r) = &reductor else {
+                            return d.decodificar(&f, factor, por_fila, ancho, salida);
+                        };
+                        if propia.is_empty() {
+                            propia = vec![0u8; mas_alta * ancho * 4];
+                        }
+                        let (desde, hasta) = (pixel(desde), pixel(hasta));
+                        let entera = &mut propia[..(hasta - desde) * ancho * 4];
+                        d.decodificar(&f, factor, por_fila, ancho, entera)?;
+                        r.franja(entera, desde, salida, &bordes);
+                        Some(())
+                    });
+                    if hecha.is_none() {
                         fallo.store(true, Ordering::Relaxed);
                     }
                 }
             });
         }
     });
-    (!fallo.into_inner()).then_some(Mapa { ancho, alto, bgrx })
+    if fallo.into_inner() {
+        return None;
+    }
+    if let Some(r) = reductor {
+        r.cerrar(limites.iter().map(|&l| pixel(l)), &mut bgrx, bordes);
+    }
+    Some(Mapa { ancho: final_.0, alto: final_.1, bgrx })
 }
 
 /// Un JPEG completo con una parte de las filas.
@@ -813,6 +850,7 @@ impl Escritor {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use crate::reducir;
     use turbojpeg::{Decompressor, Image, PixelFormat};
 
     /// Mezcla de zonas lisas, degradados y ruido, para que haya bloques de todo tipo.
@@ -897,9 +935,16 @@ mod pruebas {
                 let j = comprimir(tamano, s, calidad, ajustes);
                 for n in 1..=8 {
                     let f = ScalingFactor::new(n, 8);
-                    let m = repartir(&j, f, 6);
+                    let m = repartir(&j, f, 6, None);
                     let m = m.unwrap_or_else(|| panic!("no repartió {tamano:?} {s} {n}/8"));
-                    assert!(Some(m.bgrx) == de_corrido(&j, f), "{tamano:?} {s} {n}/8");
+                    assert!(Some(&m.bgrx) == de_corrido(&j, f).as_ref(), "{tamano:?} {s} {n}/8");
+                    for d in [(m.ancho * 5 / 9, m.alto * 5 / 9), (m.ancho - 1, m.alto - 1), (9, 7)]
+                    {
+                        let achicada = repartir(&j, f, 6, Some(d)).unwrap();
+                        assert_eq!((achicada.ancho, achicada.alto), d);
+                        let bien = achicada.bgrx == reducir(&m, d.0, d.1).bgrx;
+                        assert!(bien, "{tamano:?} {s} {n}/8 a {d:?}");
+                    }
                 }
             }
         }
@@ -916,7 +961,8 @@ mod pruebas {
                 let j = comprimir((1280, 1001), s, 85, &[marcas]);
                 for n in [2, 4, 7, 8] {
                     let f = ScalingFactor::new(n, 8);
-                    let m = repartir(&j, f, 5).unwrap_or_else(|| panic!("{s} {marcas:?} {n}/8"));
+                    let m =
+                        repartir(&j, f, 5, None).unwrap_or_else(|| panic!("{s} {marcas:?} {n}/8"));
                     assert!(Some(m.bgrx) == de_corrido(&j, f), "{s} {marcas:?} {n}/8");
                 }
             }
@@ -945,7 +991,7 @@ mod pruebas {
                     }
                 }
                 let f = ScalingFactor::new(if i % 2 == 0 { 8 } else { 4 }, 8);
-                if let Some(m) = repartir(&j, f, 4) {
+                if let Some(m) = repartir(&j, f, 4, None) {
                     repartidos += 1;
                     assert!(Some(m.bgrx) == de_corrido(&j, f), "caso {i}");
                 }
@@ -958,7 +1004,7 @@ mod pruebas {
     fn no_intenta_con_los_progresivos() {
         let progresivo = (raw::TJPARAM_TJPARAM_PROGRESSIVE, 1);
         let j = comprimir((900, 700), raw::TJSAMP_TJSAMP_420, 85, &[progresivo]);
-        assert!(repartir(&j, ScalingFactor::ONE, 4).is_none());
+        assert!(repartir(&j, ScalingFactor::ONE, 4, None).is_none());
     }
 
     #[test]

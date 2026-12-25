@@ -26,8 +26,8 @@ impl Factores {
     }
 }
 
-/// Decodifica al menor tamaño que todavía cubre `max`, con hasta `hilos` núcleos. Devuelve también
-/// el tamaño original. El perfil solo se usa acá si es de cuatro tintas.
+/// Decodifica al menor tamaño que todavía cubre `max`, con hasta `hilos` núcleos; si puede, ya la
+/// deja del tamaño justo. Devuelve también el tamaño original. El perfil solo se usa acá si es de cuatro tintas.
 pub fn decodificar(
     jpeg: &[u8],
     max: (usize, usize),
@@ -62,7 +62,9 @@ pub fn decodificar(
     let por_pixel = if cabecera.subsamp == Subsamp::Sub2x2 { 3 } else { 6 };
     reservar(permiso, ancho * alto * 4 + enteros * por_pixel, original)?;
     let cmyk = matches!(cabecera.colorspace, Colorspace::CMYK | Colorspace::YCCK);
-    if !cmyk && let Some(mapa) = paralelo::decodificar(jpeg, factor, hilos) {
+    let ajustada = encajar(ancho, alto, max.0, max.1);
+    let destino = (ajustada != (ancho, alto)).then_some(ajustada);
+    if !cmyk && let Some(mapa) = paralelo::decodificar(jpeg, factor, hilos, destino) {
         return Ok((mapa, original));
     }
     let mut bgrx = vec![0u8; ancho * alto * 4];

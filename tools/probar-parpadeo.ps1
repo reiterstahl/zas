@@ -94,5 +94,6 @@ Prueba 'opaca' 0 '--efecto 0'
 Prueba 'opaca, pintada por franjas' 0 '--efecto 0' @('d.jpg')
 Prueba 'opaca, foto pesada' 0 '--efecto 0' @('c.png')
 Prueba 'opaca, con efecto' 0 '--efecto 220'
+Prueba 'efecto corto, foto pesada' 0 '--efecto 20' @('d.jpg')
 Stop-Process $verde -ErrorAction SilentlyContinue
 Write-Host "Fallas: $script:fallas"; exit [Math]::Min($script:fallas, 1)

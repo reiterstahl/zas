@@ -744,13 +744,17 @@ impl App {
             }
             return ventana::destapar(self.hwnd);
         }
-        if self.gpu.as_ref().is_some_and(Gpu::es_compuesta) {
-            // Aparece ya dibujada y transparente: al revés se vería un instante en negro.
-            self.pintar();
-            self.por_vaciar = true;
-        }
+        // Aparece ya dibujada y transparente: al revés se vería un instante en negro.
+        let presentada = self.gpu.as_ref().is_some_and(Gpu::es_compuesta) && self.pintar_cuadro();
         ventana::mostrar(self.hwnd);
-        self.pintar();
+        if presentada && ventana::tamano(self.hwnd) == self.tamano {
+            // Mostrar puede ensuciar el fondo de GDI, pero el compositor conserva el cuadro.
+            // Otro Present del mismo dibujo puede esperar un refresco entero.
+            gdi::vaciar(self.hwnd, self.tamano);
+        } else {
+            self.por_vaciar = true;
+            self.pintar();
+        }
     }
 
     /// Todo lo que puede esperar a que la primera foto esté en pantalla.
@@ -771,8 +775,13 @@ impl App {
     }
 
     pub fn pintar(&mut self) {
+        self.pintar_cuadro();
+    }
+
+    /// Devuelve true si la GPU aceptó el cuadro con la foto y no estaba tapada.
+    fn pintar_cuadro(&mut self) -> bool {
         if !self.visible {
-            return;
+            return false;
         }
         let compuesta = self.gpu.as_ref().is_some_and(Gpu::es_compuesta);
         if self.transparente != compuesta {
@@ -788,7 +797,8 @@ impl App {
             let mapa = self.mostrada.as_ref().map(|m| &m.foto.mapa);
             // Tras achicar la ventana, el mapa viejo no entra: espera al nuevo.
             let mapa = mapa.filter(|m| m.ancho <= self.tamano.0 && m.alto <= self.tamano.1);
-            return gdi::pintar(self.hwnd, self.tamano, mapa, fondo.0);
+            gdi::pintar(self.hwnd, self.tamano, mapa, fondo.0);
+            return false;
         };
 
         let completa = match &self.mostrada {
@@ -852,21 +862,26 @@ impl App {
             densidad: ventana::densidad(self.hwnd),
         };
         let sigue = cargando.is_some() || animada.is_some();
-        match gpu.dibujar(&escena) {
-            Ok(true) if sigue => gpu.repintar(),
-            // Tapada, Present no espera al monitor: sin esta pausa giraría en vacío.
-            Ok(false) if sigue => {
-                ventana::temporizar(self.hwnd, ventana::T_CUADRO, Duration::from_millis(100))
-            }
-            Ok(_) => {}
+        let presentada = match gpu.dibujar(&escena) {
+            Ok(presentada) => presentada,
             Err(e) => {
                 ventana::registrar(&format!("se perdió la GPU: {e}"));
-                return self.perder_gpu();
+                self.perder_gpu();
+                return false;
+            }
+        };
+        if sigue {
+            if presentada {
+                gpu.repintar();
+            } else {
+                // Tapada, Present no espera al monitor: sin esta pausa giraría en vacío.
+                ventana::temporizar(self.hwnd, ventana::T_CUADRO, Duration::from_millis(100));
             }
         }
         if compuesta && std::mem::take(&mut self.por_vaciar) {
             gdi::vaciar(self.hwnd, self.tamano);
         }
+        presentada && foto.is_some()
     }
 
     /// El controlador se reinició o cambió la tarjeta: se empieza de nuevo.

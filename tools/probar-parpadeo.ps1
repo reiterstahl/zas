@@ -39,7 +39,9 @@ $g.FillRectangle([Drawing.Brushes]::Red, 600, 600, 300, 300); $g.Dispose(); $b.S
 $b.Save("$dir\b.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
 # Una que tarda en decodificarse: la ventana aparece antes que la foto.
 $enorme = New-Object Drawing.Bitmap 8000, 8000; $g = [Drawing.Graphics]::FromImage($enorme); $g.InterpolationMode = 'NearestNeighbor'
-$g.DrawImage($b, 0, 0, 8000, 8000); $g.Dispose(); $enorme.Save("$dir\c.png"); $enorme.Dispose(); $b.Dispose()
+$g.DrawImage($b, 0, 0, 8000, 8000); $g.Dispose(); $enorme.Save("$dir\c.png")
+# Pesa lo suficiente para que se decodifique y se pinte por franjas, con la ventana tapada.
+$enorme.Save("$dir\d.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $enorme.Dispose(); $b.Dispose()
 $verde = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-Command', @'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 0; $f.WindowState = 2; $f.ShowInTaskbar = $false
@@ -89,6 +91,8 @@ Prueba 'traslúcida, foto pesada' 60 '--efecto 0' @('c.png')
 Prueba 'traslúcida, foto pesada y gráfica lenta' 60 '--efecto 0 --demora-gpu 400' @('c.png')
 Prueba 'de opaca a traslúcida desde el menú' 0 '--efecto 0 --demora-gpu 300' -PorMenu
 Prueba 'opaca' 0 '--efecto 0'
+Prueba 'opaca, pintada por franjas' 0 '--efecto 0' @('d.jpg')
+Prueba 'opaca, foto pesada' 0 '--efecto 0' @('c.png')
 Prueba 'opaca, con efecto' 0 '--efecto 220'
 Stop-Process $verde -ErrorAction SilentlyContinue
 Write-Host "Fallas: $script:fallas"; exit [Math]::Min($script:fallas, 1)

@@ -66,16 +66,18 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
                 let v = valor()?;
                 let (nombre, exe) =
                     v.split_once('=').ok_or("--visor espera Nombre=C:\\ruta.exe")?;
+                // Una ruta no puede llevar «|»: lo que sigue son opciones para el visor.
+                let (exe, args) = exe.split_once('|').unwrap_or((exe, ""));
                 lista.push(Visor {
                     nombre: nombre.into(),
                     exe: exe.into(),
-                    args: vec![],
+                    args: args.split_whitespace().map(String::from).collect(),
                     clase: None,
                 });
             }
             _ => {
                 return Err(format!(
-                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--detalle] [--solo Nombre] [--visor Nombre=C:\\ruta.exe]..."
+                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--detalle] [--solo Nombre] [--visor \"Nombre=C:\\ruta.exe|opciones\"]..."
                 ));
             }
         }

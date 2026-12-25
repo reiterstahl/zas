@@ -9,9 +9,9 @@
 
 Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto aparezca *ya*.
 
-**[⬇ Descargar Zas 0.4.4 beta para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v0.4.4-beta/Instalar-Zas-0.4.4.exe)**
+**[⬇ Descargar Zas 1.0.0 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Instalar-Zas-1.0.0.exe)**
 
-[Versión portable](https://github.com/reiterstahl/zas/releases/download/v0.4.4-beta/Zas-portable-0.4.4.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+[Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Zas-portable-1.0.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
@@ -25,37 +25,62 @@ Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto
 
 Es una meta, no una afirmación. Lo vamos a decir recién cuando lo demuestre una [medición pública que cualquiera pueda repetir](docs/medicion.es.md). Esa herramienta ya es parte de este repositorio.
 
-## Resultados preliminares
+## Resultados
 
 Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Menos es mejor.
 
+**PC de escritorio:** Ryzen 9 9900X, GeForce RTX 4070 Ti SUPER, 3840×2160 a 240 Hz
+
 | Visor | 12 MP | 24 MP | 45 MP |
 |---|---:|---:|---:|
-| **Zas 0.4.3** | **57** | **68** | **71** |
-| Zas, con fondo traslúcido | 95 | 90 | 94 |
-| Zas, con efecto de apertura | 105 | 110 | 106 |
-| Honeyview 5.53 | 228 | 258 | 291 |
-| IrfanView 4.73 | 226 | 265 | 339 |
-| JPEGView 1.3.46 | 185 | 279 | 425 |
-| QuickView 6.59.2.1 | 268 | 282 | 415 |
-| qView 7.1 | 282 | 357 | 524 |
-| nomacs 3.22.6 | 326 | 392 | 556 |
-| ImageGlass 10.1.0.1221 | 437 | 427 | 438 |
-| FastStone 8.5 | 331 | 435 | 462 |
-| XnView MP 1.12.4 | 444 | 502 | 576 |
-| Fotos de Windows 2608.1401.21.0 | 740 | 715 | 722 |
+| **Zas 1.0.0** | **54** | **64** | **63** |
+| Zas, con fondo traslúcido | 87 | 83 | 84 |
+| Zas, con efecto de apertura | 100 | 101 | 102 |
+| IrfanView 4.73 | 207 | 232 | 319 |
+| Honeyview 5.53 | 218 | 243 | 278 |
+| QuickView 6.59.2.1 | 246 | 248 | 392 |
+| JPEGView 1.3.46 | 163 | 253 | 387 |
+| qView 7.1 | 254 | 319 | 466 |
+| nomacs 3.22.6 | 298 | 364 | 499 |
+| ImageGlass 10.1.0.1221 | 402 | 397 | 388 |
+| FastStone 8.5 | 304 | 416 | 442 |
+| XnView MP 1.12.4 | 407 | 449 | 522 |
+| Fotos de Windows 2608.1401.21.0 | 690 | 665 | 675 |
 
-Medido el 24 de diciembre de 2026 en una sola PC: Windows 11, Ryzen 9 9900X, GeForce RTX 4070 Ti SUPER, 3840×2160 a 240 Hz. Cada número es la mediana de 10 aperturas de un JPEG que ya estaba en la caché de archivos de Windows. [Todas las mediciones](docs/resultados/2026-12-24-zas-0.4.3.csv) · [Cómo se mide](docs/medicion.es.md)
+**Laptop de 2020:** Core i7-10875H, GeForce RTX 2060 Max-Q, 3840×2400 a 60 Hz, enchufada
+
+| Visor | 12 MP | 24 MP | 45 MP |
+|---|---:|---:|---:|
+| **Zas 1.0.0** | **118** | **147** | **151** |
+| Zas, con fondo traslúcido | 123 | 151 | 155 |
+| Zas, con efecto de apertura | 223 | 212 | 226 |
+| JPEGView 1.3.46 | 194 | 332 | 471 |
+| QuickView 6.59.2.1 | 228 | 370 | 435 |
+| Honeyview 5.53 | 337 | 419 | 582 |
+| IrfanView 4.73 | 325 | 469 | 634 |
+| XnView MP 1.12.4 | 440 | 516 | 672 |
+| nomacs 3.22.6 | 508 | 658 | 922 |
+| qView 7.1 | 522 | 661 | 998 |
+| ImageGlass 10.1.0.1221 | 694 | 687 | 692 |
+| FastStone 8.5 | 499 | 743 | 728 |
+| Fotos de Windows 2608.1401.21.0 | 1066 | 1059 | 1058 |
+
+Medido el 25 de diciembre de 2026 en Windows 11. Cada número es la mediana de 20 aperturas de un JPEG que ya estaba en la caché de archivos de Windows; la primera apertura de cada visor no se cuenta. Ninguna de las 1.701 aperturas falló.
+
+Todas las mediciones: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h.csv) · Imagen definitiva y memoria: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x-detalle.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h-detalle.csv) · [Cómo se mide](docs/medicion.es.md)
 
 **Para leerlos con cuidado:**
 
-- Es una sola PC, y potente, y diez visores más. Hay otros visores, y computadoras más modestas.
-- Con el efecto de apertura, el tiempo termina cuando la foto ya es lo bastante grande para reconocerla, mientras todavía crece. El efecto completo dura unos 0,2 segundos.
+- Son dos PC y diez visores más. Hay otros visores, y muchas otras computadoras.
+- El efecto de apertura tiene un costo: en la laptop, JPEGView muestra la foto de 12 MP antes que Zas con el efecto activado.
+- Con el efecto de apertura, el tiempo termina cuando la foto ya es lo bastante grande para reconocerla, mientras todavía crece. El efecto termina unos 0,3 segundos después de lanzar Zas en la PC de escritorio y 0,4 en la laptop.
+- Zas no es el que menos memoria usa: llega a entre 190 y 330 MB con estas fotos. Honeyview no pasa de 40 MB.
 - Todos los programas arrancan de cero, también Fotos de Windows, que puede abrir más rápido si Windows ya la tiene en memoria.
-- Esa PC usa MacType y Windhawk, que se cargan dentro de otros programas, Zas incluido, y pueden sumarles algo de tiempo.
+- La PC de escritorio usa MacType y Windhawk, que se cargan dentro de otros programas, Zas incluido, y pueden sumarles algo de tiempo. También tenía abierta una máquina virtual sin actividad.
+- La laptop además tenía instalado ImageGlass 9.5. Fue más lento que el 10.1, así que la tabla muestra el 10.1; los dos están en el archivo.
 - Nosotros hacemos Zas y nosotros hicimos la prueba. El medidor viene con la versión portable, así que podés comprobarlo en tu PC.
 
-Corridas anteriores: [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) y [Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv). En la de la 0.4.1, ASUS GPU Tweak III se cargaba dentro de todos los visores y alargó todos los tiempos.
+Corridas anteriores, en la PC de escritorio: [Zas 0.4.3](docs/resultados/2026-12-24-zas-0.4.3.csv), [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) y [Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv). En la de la 0.4.1, ASUS GPU Tweak III se cargaba dentro de todos los visores y alargó todos los tiempos.
 
 ## La consigna
 
@@ -82,7 +107,7 @@ Corridas anteriores: [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) y [Za
 
 ## Estado
 
-**Beta:** versión 0.4.4. Ya sirve para usarlo todos los días y cada versión publicada se prueba en un Windows real, pero puede tener detalles por pulir. Si encontrás alguno, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
+**Estable:** versión 1.0.0. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
 
 El visor y el instalador siguen el idioma de Windows: español, o inglés para cualquier otro. También se elige desde el menú.
 
@@ -90,11 +115,11 @@ El visor y el instalador siguen el idioma de Windows: español, o inglés para c
 
 Necesita Windows 10 o posterior, de 64 bits.
 
-1. Descargá `Instalar-Zas-0.4.4.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
+1. Descargá `Instalar-Zas-1.0.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
-El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-0.4.4.zip`: descomprimila y soltá una foto sobre `zas.exe`.
+El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.0.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
 ### HEIC y AVIF
 
@@ -153,7 +178,7 @@ De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el v
 
 | Prueba | Qué comprueba | Resultado |
 |---|---|---|
-| Fotos reales | 110 JPEG de cámaras y celulares reales, comparados con [Pillow](https://python-pillow.org), un decodificador independiente: tamaño, orientación y colores | Coinciden las 110 |
+| Fotos reales | 121 JPEG de cámaras y celulares reales, comparados con [Pillow](https://python-pillow.org), un decodificador independiente: tamaño, orientación y colores | Coinciden las 121 |
 | Archivos al azar | Más de 7 millones de archivos dañados o inventados contra los decodificadores | Encontró un PNG dañado que podía cerrar Zas. Corregido, y no volvió a fallar |
 | JPEG en paralelo | Cada franja decodificada en varios núcleos contra la misma foto decodificada de corrido | Idénticas, píxel por píxel |
 | Windows real | Instala, abre, amplía, gira, mueve la ventana y desinstala, como lo haría una persona, en Windows Server. HEIC, AVIF, perfiles de color y animaciones, también en Windows 11 | Pasa |
@@ -217,7 +242,7 @@ Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [C
 - [x] HEIC y AVIF
 - [x] Primera comparación publicada, contra diez visores
 - [x] Pruebas con archivos al azar y con fotos de cámaras y celulares reales
-- [ ] Repetir la comparación en computadoras más modestas
+- [x] Segunda comparación, también en una laptop más modesta
 - [ ] Versión para macOS
 
 ## Licencia

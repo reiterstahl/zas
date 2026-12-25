@@ -9,9 +9,9 @@
 
 A simple image viewer for Windows with one obsession: showing your photo *now*.
 
-**[⬇ Download Zas 0.4.4 beta for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v0.4.4-beta/Instalar-Zas-0.4.4.exe)**
+**[⬇ Download Zas 1.0.0 for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Instalar-Zas-1.0.0.exe)**
 
-[Portable version](https://github.com/reiterstahl/zas/releases/download/v0.4.4-beta/Zas-portable-0.4.4.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+[Portable version](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Zas-portable-1.0.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -25,37 +25,62 @@ A simple image viewer for Windows with one obsession: showing your photo *now*.
 
 It is a goal, not a claim. We will only say it once a [public benchmark that anyone can repeat](docs/measuring.md) proves it. That tool is already part of this repository.
 
-## Preliminary results
+## Results
 
 Milliseconds from launching the viewer until the photo is on screen. Lower is better.
 
+**Desktop:** Ryzen 9 9900X, GeForce RTX 4070 Ti SUPER, 3840×2160 at 240 Hz
+
 | Viewer | 12 MP | 24 MP | 45 MP |
 |---|---:|---:|---:|
-| **Zas 0.4.3** | **57** | **68** | **71** |
-| Zas, see-through background | 95 | 90 | 94 |
-| Zas, with the opening effect | 105 | 110 | 106 |
-| Honeyview 5.53 | 228 | 258 | 291 |
-| IrfanView 4.73 | 226 | 265 | 339 |
-| JPEGView 1.3.46 | 185 | 279 | 425 |
-| QuickView 6.59.2.1 | 268 | 282 | 415 |
-| qView 7.1 | 282 | 357 | 524 |
-| nomacs 3.22.6 | 326 | 392 | 556 |
-| ImageGlass 10.1.0.1221 | 437 | 427 | 438 |
-| FastStone 8.5 | 331 | 435 | 462 |
-| XnView MP 1.12.4 | 444 | 502 | 576 |
-| Windows Photos 2608.1401.21.0 | 740 | 715 | 722 |
+| **Zas 1.0.0** | **54** | **64** | **63** |
+| Zas, see-through background | 87 | 83 | 84 |
+| Zas, with the opening effect | 100 | 101 | 102 |
+| IrfanView 4.73 | 207 | 232 | 319 |
+| Honeyview 5.53 | 218 | 243 | 278 |
+| QuickView 6.59.2.1 | 246 | 248 | 392 |
+| JPEGView 1.3.46 | 163 | 253 | 387 |
+| qView 7.1 | 254 | 319 | 466 |
+| nomacs 3.22.6 | 298 | 364 | 499 |
+| ImageGlass 10.1.0.1221 | 402 | 397 | 388 |
+| FastStone 8.5 | 304 | 416 | 442 |
+| XnView MP 1.12.4 | 407 | 449 | 522 |
+| Windows Photos 2608.1401.21.0 | 690 | 665 | 675 |
 
-Measured on December 24, 2026, on one PC: Windows 11, Ryzen 9 9900X, GeForce RTX 4070 Ti SUPER, 3840×2160 at 240 Hz. Each number is the median of 10 openings of a JPEG already in the Windows file cache. [Every measurement](docs/resultados/2026-12-24-zas-0.4.3.csv) · [How we measure](docs/measuring.md)
+**2020 laptop:** Core i7-10875H, GeForce RTX 2060 Max-Q, 3840×2400 at 60 Hz, plugged in
+
+| Viewer | 12 MP | 24 MP | 45 MP |
+|---|---:|---:|---:|
+| **Zas 1.0.0** | **118** | **147** | **151** |
+| Zas, see-through background | 123 | 151 | 155 |
+| Zas, with the opening effect | 223 | 212 | 226 |
+| JPEGView 1.3.46 | 194 | 332 | 471 |
+| QuickView 6.59.2.1 | 228 | 370 | 435 |
+| Honeyview 5.53 | 337 | 419 | 582 |
+| IrfanView 4.73 | 325 | 469 | 634 |
+| XnView MP 1.12.4 | 440 | 516 | 672 |
+| nomacs 3.22.6 | 508 | 658 | 922 |
+| qView 7.1 | 522 | 661 | 998 |
+| ImageGlass 10.1.0.1221 | 694 | 687 | 692 |
+| FastStone 8.5 | 499 | 743 | 728 |
+| Windows Photos 2608.1401.21.0 | 1066 | 1059 | 1058 |
+
+Measured on December 25, 2026, on Windows 11. Each number is the median of 20 openings of a JPEG already in the Windows file cache; the first opening of each viewer is left out. None of the 1,701 openings failed.
+
+Every measurement: [desktop](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h.csv) · Final image and memory: [desktop](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x-detalle.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h-detalle.csv) · [How we measure](docs/measuring.md)
 
 **Read them with care:**
 
-- It is a single, powerful PC and ten other viewers. There are more viewers out there, and more modest computers.
-- With the opening effect, the clock stops when the photo is big enough to be recognized, while it is still growing. The effect takes about 0.2 seconds in all.
+- They are two PCs and ten other viewers. There are more viewers out there, and many other computers.
+- The opening effect has a cost: on the laptop, JPEGView shows the 12 MP photo sooner than Zas with the effect on.
+- With the opening effect, the clock stops when the photo is big enough to be recognized, while it is still growing. The effect finishes about 0.3 seconds after launch on the desktop and 0.4 on the laptop.
+- Zas is not the lightest on memory: it peaks at 190 to 330 MB with these photos. Honeyview stays at 40 MB or less.
 - Every program starts from scratch, including Windows Photos, which may open faster if Windows already has it in memory.
-- That PC runs MacType and Windhawk, which load themselves into other programs, Zas included, and may add some time to them.
+- The desktop runs MacType and Windhawk, which load themselves into other programs, Zas included, and may add some time to them. It also had an idle virtual machine open.
+- The laptop also had ImageGlass 9.5 installed. It was slower than 10.1, so the table shows 10.1; both are in the file.
 - We make Zas and we ran the test. The tool is included with the portable version, so you can check it on your own PC.
 
-Earlier runs: [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) and [Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv). In the 0.4.1 run, ASUS GPU Tweak III was loading itself into every viewer and made all the times higher.
+Earlier runs, on the desktop: [Zas 0.4.3](docs/resultados/2026-12-24-zas-0.4.3.csv), [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) and [Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv). In the 0.4.1 run, ASUS GPU Tweak III was loading itself into every viewer and made all the times higher.
 
 ## The rule
 
@@ -82,7 +107,7 @@ Earlier runs: [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) and [Zas 0.4
 
 ## Status
 
-**Beta:** version 0.4.4. It is complete enough for everyday use and each release is tested on real Windows, but expect rough edges. Reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues).
+**Stable:** version 1.0.0. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues).
 
 The viewer and the installer follow your Windows language: Spanish, or English for any other. You can also choose it from the menu.
 
@@ -90,11 +115,11 @@ The viewer and the installer follow your Windows language: Spanish, or English f
 
 Requires 64-bit Windows 10 or later.
 
-1. Download `Instalar-Zas-0.4.4.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
+1. Download `Instalar-Zas-1.0.0.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
 2. Choose whether you want the opening effect.
 3. On the last page, leave **Choose Zas as the default viewer** checked. Windows Settings opens so you can confirm it: Windows does not let any program do this on its own.
 
-The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-0.4.4.zip`: unzip it and drop a photo on `zas.exe`.
+The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.0.0.zip`: unzip it and drop a photo on `zas.exe`.
 
 ### HEIC and AVIF
 
@@ -153,7 +178,7 @@ Being fast is worth nothing if a photo looks wrong or a damaged file closes the 
 
 | Test | What it checks | Result |
 |---|---|---|
-| Real photos | 110 JPEGs from real cameras and phones, compared with [Pillow](https://python-pillow.org), an independent decoder: size, orientation and colors | All 110 match |
+| Real photos | 121 JPEGs from real cameras and phones, compared with [Pillow](https://python-pillow.org), an independent decoder: size, orientation and colors | All 121 match |
 | Random files | More than 7 million damaged or made-up files thrown at the decoders | Found a damaged PNG that could close Zas. Fixed, and it has not failed since |
 | Parallel JPEG | Every strip decoded on several cores against the same photo decoded in order | Identical, pixel by pixel |
 | Real Windows | Installs, opens, zooms, rotates, moves the window and uninstalls, like a person would, on Windows Server. HEIC, AVIF, color profiles and animations, also on Windows 11 | Passes |
@@ -219,7 +244,7 @@ Wine timings say nothing about Windows. For real numbers, see [How we measure](d
 - [x] HEIC and AVIF
 - [x] First published comparison, against ten other viewers
 - [x] Tests with random files and with photos from real cameras and phones
-- [ ] Repeat the comparison on more modest PCs
+- [x] Second comparison, also on a more modest laptop
 - [ ] macOS version
 
 ## License

@@ -10,9 +10,24 @@ ImageFile.LOAD_TRUNCATED_IMAGES = True
 SRGB = ImageCms.createProfile("sRGB")
 
 
+def perfil_tardio(ruta):
+    """El perfil que viene después del encabezado de la imagen, que Pillow pasa por alto."""
+    d = ruta.read_bytes()
+    p = d.find(b"ICC_PROFILE\0\1\1")
+    return d[p + 14 : p - 2 + int.from_bytes(d[p - 2 : p], "big")] if d[:2] == b"\xff\xd8" and p > 0 else None
+
+
+def reducida(ref, w, h):
+    """Zas parte del JPEG a 1/2, 1/4 o 1/8, que redondea el borde a un píxel entero de esa versión: abajo y a la
+    derecha puede correrse menos de un píxel de la pantalla."""
+    n = next(n for n in (8, 4, 2, 1) if -(-ref.width // n) >= w and -(-ref.height // n) >= h)
+    borde = ((0, -ref.height % n), (0, -ref.width % n), (0, 0))
+    return Image.fromarray(np.pad(np.asarray(ref), borde, mode="edge")).resize((w, h), Image.BILINEAR)
+
+
 def referencia(ruta):
     i = Image.open(ruta)
-    icc = i.info.get("icc_profile")
+    icc = i.info.get("icc_profile") or perfil_tardio(ruta)
     i = ImageOps.exif_transpose(i)
     if icc and i.mode in ("RGB", "L", "CMYK"):
         try:
@@ -54,7 +69,7 @@ for r, real, pantalla in zip(rutas, volcadas(programa, rutas, 0, 0), volcadas(pr
         fallas += 1
         continue
     d = np.abs(real.astype(np.int16) - np.asarray(ref, np.int16))
-    chica = np.asarray(ref.resize((pantalla.shape[1], pantalla.shape[0]), Image.BILINEAR), np.int16)
+    chica = np.asarray(reducida(ref, pantalla.shape[1], pantalla.shape[0]), np.int16)
     e = np.abs(pantalla.astype(np.int16) - chica)
     bien = d.mean() < 1 and np.percentile(d, 99.9) <= 6 and e.mean() < 2.5
     fallas += not bien

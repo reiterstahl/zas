@@ -11,13 +11,19 @@ A simple image viewer for Windows with one obsession: showing your photo *now*.
 
 **[⬇ Download Zas 1.0.0 for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Instalar-Zas-1.0.0.exe)**
 
-[Portable version](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Zas-portable-1.0.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Zas-portable-1.0.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
 </div>
 
 ![A photo growing from the double-click until it fills the screen](docs/img/apertura.png)
+
+## Website
+
+**[zas.centeran.com](https://zas.centeran.com/)** tells the story as you scroll: the race against ten other viewers, how a photo gets decoded in strips, and the damaged files Zas has to survive. It is available in English and Spanish.
+
+[![Zas website: zas.centeran.com](docs/img/sitio-en.jpg)](https://zas.centeran.com/)
 
 ## The goal
 
@@ -245,6 +251,7 @@ Wine timings say nothing about Windows. For real numbers, see [How we measure](d
 - [x] First published comparison, against ten other viewers
 - [x] Tests with random files and with photos from real cameras and phones
 - [x] Second comparison, also on a more modest laptop
+- [x] [Website](https://zas.centeran.com/)
 - [ ] macOS version
 
 ## License

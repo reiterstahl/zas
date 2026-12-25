@@ -11,13 +11,19 @@ Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto
 
 **[⬇ Descargar Zas 1.0.0 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Instalar-Zas-1.0.0.exe)**
 
-[Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Zas-portable-1.0.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.0.0/Zas-portable-1.0.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
 </div>
 
 ![Una foto que crece desde el doble clic hasta llenar la pantalla](docs/img/apertura.png)
+
+## Sitio web
+
+**[zas.centeran.com](https://zas.centeran.com/es/)** cuenta la historia a medida que bajás: la carrera contra otros diez visores, cómo se decodifica una foto por franjas y los archivos dañados que Zas tiene que soportar. Está en español y en inglés.
+
+[![Sitio web de Zas: zas.centeran.com](docs/img/sitio-es.jpg)](https://zas.centeran.com/es/)
 
 ## La meta
 
@@ -243,6 +249,7 @@ Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [C
 - [x] Primera comparación publicada, contra diez visores
 - [x] Pruebas con archivos al azar y con fotos de cámaras y celulares reales
 - [x] Segunda comparación, también en una laptop más modesta
+- [x] [Sitio web](https://zas.centeran.com/es/)
 - [ ] Versión para macOS
 
 ## Licencia

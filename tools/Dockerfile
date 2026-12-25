@@ -24,3 +24,10 @@ f.save('/usr/share/fonts/truetype/segoe-de-prueba.ttf')"
 # El instalador de NSIS es de 32 bits.
 RUN dpkg --add-architecture i386 && apt-get update \
     && apt-get install -y --no-install-recommends wine32:i386 && rm -rf /var/lib/apt/lists/*
+
+# El fuzzing necesita el Rust nocturno, por los sanitizadores.
+FROM compilar AS fuzz
+RUN export CARGO_HOME=/usr/local/cargo; rustup toolchain install nightly --profile minimal \
+    && CARGO_TARGET_DIR=/tmp/t cargo install cargo-fuzz --locked \
+    && rm -rf /tmp/t /usr/local/cargo/registry
+ENV CARGO_TARGET_DIR=/src/target/fuzz

@@ -13,3 +13,6 @@ turbojpeg = { version = "1.6", default-features = false, features = ["cmake", "r
 
 [dev-dependencies]
 png = "0.18"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }

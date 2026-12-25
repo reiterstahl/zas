@@ -5,6 +5,8 @@ mod cargador;
 mod color;
 mod escalar;
 mod foto;
+#[cfg(fuzzing)]
+pub mod fuzz;
 mod galeria;
 mod jpeg;
 pub mod marca;

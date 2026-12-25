@@ -90,7 +90,14 @@ fn preparar(
     hilos: usize,
     permiso: Permiso,
 ) -> Result<Foto, Error> {
-    decodificar(ruta, destino, fondo, a_pantalla, hilos, permiso)
+    let t = Instant::now();
+    leer(ruta, permiso)
+        .and_then(|datos| {
+            let leer = t.elapsed();
+            let mut foto = interpretar(&datos, destino, fondo, a_pantalla, hilos, permiso)?;
+            foto.etapas.leer = leer;
+            Ok(foto)
+        })
         // Una decodificación cortada parece un archivo dañado.
         .map_err(|e| if permiso(Paso::Seguir) { e } else { Error::Cancelada })
 }
@@ -117,8 +124,9 @@ fn leer(ruta: &Path, permiso: Permiso) -> Result<Vec<u8>, Error> {
     Ok(datos)
 }
 
-fn decodificar(
-    ruta: &Path,
+/// Abre una foto que ya está en memoria.
+pub fn interpretar(
+    datos: &[u8],
     destino: (usize, usize),
     fondo: [u8; 3],
     a_pantalla: bool,
@@ -126,22 +134,18 @@ fn decodificar(
     permiso: Permiso,
 ) -> Result<Foto, Error> {
     let t = Instant::now();
-    let datos = leer(ruta, permiso)?;
-    let leer = t.elapsed();
-
-    let t = Instant::now();
     let mut animada = false;
     let (mapa, original, orientacion, icc) = if datos.starts_with(&[0xFF, 0xD8]) {
-        let o = Orientacion::de_jpeg(&datos);
+        let o = Orientacion::de_jpeg(datos);
         let max = o.dimensiones(destino.0, destino.1);
         let factores = if a_pantalla { Factores::Potencias } else { Factores::Octavos };
-        let icc = icc_de_jpeg(&datos);
+        let icc = icc_de_jpeg(datos);
         let (mapa, original) =
-            jpeg::decodificar(&datos, max, factores, hilos, icc.as_deref(), permiso)?;
+            jpeg::decodificar(datos, max, factores, hilos, icc.as_deref(), permiso)?;
         (mapa, original, o, icc)
     } else {
-        animada = puede_moverse(&datos);
-        otros_formatos(&datos, fondo, permiso)?
+        animada = puede_moverse(datos);
+        otros_formatos(datos, fondo, permiso)?
     };
     let decodificar = t.elapsed();
     if !permiso(Paso::Seguir) {
@@ -162,7 +166,7 @@ fn decodificar(
         mapa,
         original: orientacion.dimensiones(original.0, original.1),
         animada,
-        etapas: Etapas { leer, decodificar, ajustar: t.elapsed() },
+        etapas: Etapas { leer: Duration::ZERO, decodificar, ajustar: t.elapsed() },
     })
 }
 

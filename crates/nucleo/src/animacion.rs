@@ -2,9 +2,11 @@
 
 use crate::color::Perfil;
 use crate::foto::{a_mapa, apoyar, limites};
+use crate::jpeg::MAX_PIXELES;
 use crate::{Error, Mapa};
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
-use image::{AnimationDecoder, Frame, Frames, ImageDecoder, ImageFormat, guess_format};
+use image::error::{LimitError, LimitErrorKind};
+use image::{AnimationDecoder, Frame, Frames, ImageDecoder, ImageError, ImageFormat, guess_format};
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -85,13 +87,23 @@ pub fn puede_moverse(datos: &[u8]) -> bool {
 
 type Lector<'a> = Cursor<&'a [u8]>;
 
-fn cuadros(datos: &[u8]) -> Result<(Frames<'_>, Option<Perfil>), Error> {
+pub fn cuadros(datos: &[u8]) -> Result<(Frames<'_>, Option<Perfil>), Error> {
     fn preparar<'a, D: ImageDecoder + AnimationDecoder<'a>>(
         mut d: D,
     ) -> image::ImageResult<(Frames<'a>, Option<Perfil>)> {
         d.set_limits(limites())?;
+        medida(&d)?;
         let perfil = d.icc_profile().ok().flatten().and_then(|icc| Perfil::leer(&icc));
         Ok((d.into_frames(), perfil))
+    }
+    /// El de WebP no controla el tamaño por su cuenta.
+    fn medida(d: &impl ImageDecoder) -> image::ImageResult<()> {
+        let (w, h) = d.dimensions();
+        if w as usize * h as usize > MAX_PIXELES {
+            let e = LimitErrorKind::DimensionError;
+            return Err(ImageError::Limits(LimitError::from_kind(e)));
+        }
+        Ok(())
     }
     let lector: Lector = Cursor::new(datos);
     match guess_format(datos) {
@@ -99,6 +111,7 @@ fn cuadros(datos: &[u8]) -> Result<(Frames<'_>, Option<Perfil>), Error> {
         Ok(ImageFormat::WebP) => WebPDecoder::new(lector).and_then(preparar),
         Ok(ImageFormat::Png) => PngDecoder::new(lector).and_then(|mut d| {
             d.set_limits(limites())?;
+            medida(&d)?;
             let perfil = d.icc_profile().ok().flatten().and_then(|icc| Perfil::leer(&icc));
             Ok((d.apng()?.into_frames(), perfil))
         }),
@@ -247,6 +260,14 @@ mod pruebas {
                 .collect();
             assert_eq!(vistos, [(400, ROJO), (400, VERDE)], "{nombre}");
         }
+    }
+
+    #[test]
+    fn un_tamano_imposible_da_error() {
+        let mut webp = include_bytes!("../../../tools/muestras/mueve.webp").to_vec();
+        assert!(cuadros(&webp).is_ok());
+        webp[24..30].fill(0xFF); // 16 millones por lado
+        assert!(cuadros(&webp).is_err());
     }
 
     #[test]

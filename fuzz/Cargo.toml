@@ -1,0 +1,45 @@
+[package]
+name = "zas-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+zas-nucleo = { path = "../crates/nucleo" }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "jpeg"
+path = "blancos/jpeg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "abrir"
+path = "blancos/abrir.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "animacion"
+path = "blancos/animacion.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "metadatos"
+path = "blancos/metadatos.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

@@ -30,7 +30,7 @@ pub fn decodificar(jpeg: &[u8], factor: ScalingFactor, hilos: usize) -> Option<M
     repartir(jpeg, factor, hilos)
 }
 
-fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize) -> Option<Mapa> {
+pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize) -> Option<Mapa> {
     let c = Cabecera::leer(jpeg)?;
     let cortes = if c.reinicio > 0 {
         Cortes::por_marcas(&c, &jpeg[c.datos..])?

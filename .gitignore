@@ -3,3 +3,5 @@
 /dist
 /muestras
 /resultados
+/fuzz/artifacts
+/fuzz/target

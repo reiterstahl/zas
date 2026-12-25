@@ -10,6 +10,8 @@ const COLUMNAS: i32 = 96;
 const FILAS: i32 = 54;
 /// Puntos magenta que hacen falta para dar la imagen por visible (0,5 % de la pantalla).
 const MINIMO: usize = (COLUMNAS * FILAS) as usize / 200;
+/// Lado del recorte con el que se sabe si la imagen todavía cambia.
+const LADO: usize = 64;
 
 pub struct Cuadro {
     pub magenta: bool,
@@ -41,6 +43,14 @@ impl Vigia {
         match self {
             Vigia::Duplicacion(_) => "Desktop Duplication",
             Vigia::Gdi(_) => "copia GDI",
+        }
+    }
+
+    /// Un recorte del último cuadro, arriba del bloque magenta: ahí la foto tiene detalle.
+    pub fn recorte(&self) -> Option<Vec<u8>> {
+        match self {
+            Vigia::Duplicacion(Some(d)) => d.recorte().ok(),
+            _ => None,
         }
     }
 
@@ -168,6 +178,21 @@ impl Duplicacion {
             };
             self.salida.ReleaseFrame()?;
             Ok(cuadro)
+        }
+    }
+
+    fn recorte(&self) -> Result<Vec<u8>> {
+        let (x, y) = ((self.ancho - LADO) / 2, self.alto / 4);
+        // SAFETY: el recorte entra en la copia, que mide `paso` × `alto` bytes mientras está mapeada.
+        unsafe {
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            self.contexto.Map(&self.copia, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+            let paso = m.RowPitch as usize;
+            let datos = std::slice::from_raw_parts(m.pData as *const u8, paso * self.alto);
+            let r = (y..y + LADO).flat_map(|f| &datos[f * paso + x * 4..][..LADO * 4]).copied();
+            let r = r.collect();
+            self.contexto.Unmap(&self.copia, 0);
+            Ok(r)
         }
     }
 

@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
-use windows::Win32::System::{JobObjects::*, Performance::QueryPerformanceFrequency, Threading::*};
+use windows::Win32::System::{
+    JobObjects::*, Performance::QueryPerformanceFrequency, ProcessStatus::*, Threading::*,
+};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWNORMAL, SetCursorPos};
@@ -15,12 +17,27 @@ use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 const LIMITE: Duration = Duration::from_secs(15);
 const LIMITE_ETAPAS: Duration = Duration::from_secs(5);
 const PAUSA: Duration = Duration::from_millis(250);
+/// Con `--detalle`, cuánto se sigue mirando después de aparecer la foto: alcanza para que carguen
+/// las vecinas y se vean los retoques.
+const SEGUIR: Duration = Duration::from_secs(3);
+const CORRIDAS_DETALLE: usize = 3;
 
 struct Medida {
     visor: usize,
     foto: usize,
     corrida: usize,
     ms: Option<f64>,
+}
+
+/// Lo que pasa después del primer cuadro.
+struct Detalle {
+    visor: usize,
+    foto: usize,
+    primera: f64,
+    /// Desde cuándo la imagen ya no cambió.
+    definitiva: Option<f64>,
+    /// Memoria máxima del visor con todos sus procesos, en MB.
+    memoria: Option<f64>,
 }
 
 pub fn ejecutar(args: &[String]) -> Result<(), String> {
@@ -31,6 +48,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
     let mut lista = visores::encontrar(&carpeta);
     let mut corridas = 11;
     let mut todas = false;
+    let mut detalle = false;
     let mut args = args.iter();
     while let Some(a) = args.next() {
         let mut valor = || args.next().ok_or(format!("falta el valor de {a}"));
@@ -39,6 +57,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
                 corridas = valor()?.parse().map_err(|_| "--corridas espera un número")?
             }
             "--completo" => todas = true,
+            "--detalle" => detalle = true,
             "--solo" => {
                 let parte = valor()?;
                 lista.retain(|v| v.nombre.contains(parte.as_str()));
@@ -56,7 +75,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             }
             _ => {
                 return Err(format!(
-                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--solo Nombre] [--visor Nombre=C:\\ruta.exe]..."
+                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--detalle] [--solo Nombre] [--visor Nombre=C:\\ruta.exe]..."
                 ));
             }
         }
@@ -106,7 +125,23 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
         }
     }
 
-    let informe = informe(&lista, &fotos, &medidas, corridas, vigia.metodo());
+    let mut detalles = Vec::new();
+    if detalle {
+        println!("\nAhora, la memoria y la imagen definitiva.");
+        for (f, foto) in fotos.iter().enumerate() {
+            for i in 0..CORRIDAS_DETALLE * lista.len() {
+                let v = i % lista.len();
+                if let Some(d) = detallar(&lista[v], foto, &mut vigia)? {
+                    let d = Detalle { visor: v, foto: f, ..d };
+                    println!("{} · {}: {}", nombre(foto), lista[v].nombre, d.texto());
+                    detalles.push(d);
+                }
+            }
+        }
+    }
+
+    let mut informe = informe(&lista, &fotos, &medidas, corridas, vigia.metodo());
+    informe += &informe_de_detalles(&lista, &fotos, &detalles);
     println!("\n{informe}");
     let salida = carpeta.join("resultados");
     std::fs::create_dir_all(&salida).map_err(|e| e.to_string())?;
@@ -121,6 +156,16 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             m.corrida + 1
         );
     }
+    if detalle {
+        let mut csv = String::from("foto;visor;primera_ms;definitiva_ms;memoria_mb\n");
+        for d in &detalles {
+            let n = |x: Option<f64>| x.map_or(String::new(), |x| format!("{x:.1}"));
+            let (foto, visor) = (nombre(&fotos[d.foto]), &lista[d.visor].nombre);
+            let (definitiva, memoria) = (n(d.definitiva), n(d.memoria));
+            _ = writeln!(csv, "{foto};{visor};{:.1};{definitiva};{memoria}", d.primera);
+        }
+        std::fs::write(salida.join("detalles.csv"), csv).map_err(|e| e.to_string())?;
+    }
     std::fs::write(salida.join("medidas.csv"), csv).map_err(|e| e.to_string())?;
     std::fs::write(salida.join("resumen.md"), informe).map_err(|e| e.to_string())?;
     etapas_de_zas(&carpeta, &fotos, &salida)?;
@@ -134,6 +179,57 @@ fn nombre(foto: &Path) -> String {
 
 /// Milisegundos desde que se pide abrir el visor hasta el primer cuadro con la foto.
 fn medir(visor: &Visor, foto: &Path, vigia: &mut Vigia) -> Result<Option<f64>, String> {
+    Ok(abrir_y_esperar(visor, foto, vigia)?.map(|a| a.ms))
+}
+
+/// Una foto que ya se ve. El visor se cierra al soltarla.
+struct Abierta {
+    ms: f64,
+    inicio: i64,
+    por_ms: f64,
+    proceso: Proceso,
+}
+
+impl Detalle {
+    fn texto(&self) -> String {
+        let n = |x: Option<f64>, u| x.map_or("—".into(), |x| format!("{x:.0} {u}"));
+        let (definitiva, memoria) = (n(self.definitiva, "ms"), n(self.memoria, "MB"));
+        format!("aparece a los {:.0} ms, definitiva {definitiva}, memoria {memoria}", self.primera)
+    }
+}
+
+fn detallar(visor: &Visor, foto: &Path, vigia: &mut Vigia) -> Result<Option<Detalle>, String> {
+    let Some(a) = abrir_y_esperar(visor, foto, vigia)? else { return Ok(None) };
+    let mut vistos: Vec<(f64, Vec<u8>)> = vigia.recorte().map(|r| (a.ms, r)).into_iter().collect();
+    let limite = Instant::now() + SEGUIR;
+    while Instant::now() < limite {
+        if let Some(c) = vigia.mirar()
+            && let Some(r) = vigia.recorte()
+            && vistos.last().is_none_or(|v| v.1 != r)
+        {
+            vistos.push(((c.momento - a.inicio) as f64 / a.por_ms, r));
+        }
+    }
+    // El primero desde el cual todos se ven igual que el último.
+    let definitiva = vistos.last().map(|ultimo| {
+        let distinto = vistos.iter().rposition(|v| diferencia(&v.1, &ultimo.1) > 1.0);
+        vistos[distinto.map_or(0, |i| i + 1)].0
+    });
+    let memoria = a.proceso.memoria().map(|b| b as f64 / (1024.0 * 1024.0));
+    Ok(Some(Detalle { visor: 0, foto: 0, primera: a.ms, definitiva, memoria }))
+}
+
+/// Diferencia media entre dos recortes, de 0 a 255.
+fn diferencia(a: &[u8], b: &[u8]) -> f64 {
+    let suma: u64 = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+    suma as f64 / a.len().max(1) as f64
+}
+
+fn abrir_y_esperar(
+    visor: &Visor,
+    foto: &Path,
+    vigia: &mut Vigia,
+) -> Result<Option<Abierta>, String> {
     esperar_pantalla_limpia(vigia)?;
     std::thread::sleep(PAUSA);
     while let Vigia::Duplicacion(_) = vigia {
@@ -146,14 +242,16 @@ fn medir(visor: &Visor, foto: &Path, vigia: &mut Vigia) -> Result<Option<f64>, S
 
     let inicio = reloj();
     let limite = Instant::now() + LIMITE;
-    let _proceso = Proceso::abrir(visor, foto)
+    let proceso = Proceso::abrir(visor, foto)
         .map_err(|e| format!("no se pudo abrir {}: {e}", visor.nombre))?;
     while Instant::now() < limite {
         if let Some(c) = vigia.mirar()
             && c.magenta
             && c.momento >= inicio
         {
-            return Ok(Some((c.momento - inicio) as f64 * 1e3 / por_segundo as f64));
+            let por_ms = por_segundo as f64 / 1e3;
+            let ms = (c.momento - inicio) as f64 / por_ms;
+            return Ok(Some(Abierta { ms, inicio, por_ms, proceso }));
         }
     }
     Ok(None)
@@ -187,6 +285,30 @@ enum Proceso {
 }
 
 impl Proceso {
+    /// El máximo de memoria privada que llegó a pedir, en bytes.
+    fn memoria(&self) -> Option<usize> {
+        match self {
+            Self::Propio { grupo, .. } => unsafe {
+                let mut i = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                let largo = size_of_val(&i) as u32;
+                let destino = (&raw mut i).cast();
+                let cual = JobObjectExtendedLimitInformation;
+                QueryInformationJobObject(Some(*grupo), cual, destino, largo, None).ok()?;
+                Some(i.PeakJobMemoryUsed)
+            },
+            Self::DeLaTienda { exe } => visores::procesos(exe)
+                .into_iter()
+                .map(|pid| unsafe {
+                    let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+                    let mut m = PROCESS_MEMORY_COUNTERS::default();
+                    let r = GetProcessMemoryInfo(p, &mut m, size_of_val(&m) as u32);
+                    _ = CloseHandle(p);
+                    r.ok().map(|_| m.PeakPagefileUsage)
+                })
+                .sum(),
+        }
+    }
+
     fn abrir_por_clase(visor: &Visor, clase: &HSTRING, foto: &Path) -> Self {
         let (clase, foto) = (clase.clone(), HSTRING::from(foto));
         // En otro hilo: mientras Windows la abre, hay que seguir mirando la pantalla.
@@ -299,7 +421,7 @@ fn informe(
     for (f, foto) in fotos.iter().enumerate() {
         _ = writeln!(
             t,
-            "\n## {}\n\n| Visor | Primera (ms) | Mediana | Mínimo | Máximo | Fallos |\n|---|---:|---:|---:|---:|---:|",
+            "\n## {}\n\n| Visor | Primera (ms) | Mediana | P95 | Mínimo | Máximo | Fallos |\n|---|---:|---:|---:|---:|---:|---:|",
             nombre(foto)
         );
         let mut filas: Vec<(f64, String)> = Vec::new();
@@ -314,13 +436,16 @@ fn informe(
             let n = |x: Option<f64>| x.map_or("—".into(), |x| format!("{x:.1}"));
             let mediana =
                 (!ms.is_empty()).then(|| (ms[(ms.len() - 1) / 2] + ms[ms.len() / 2]) / 2.0);
+            // Con pocas corridas sería casi el máximo: no diría nada.
+            let p95 = (ms.len() >= 20).then(|| ms[(ms.len() * 95).div_ceil(100) - 1]);
             filas.push((
                 mediana.unwrap_or(f64::MAX),
                 format!(
-                    "| {} | {} | {} | {} | {} | {fallos} |",
+                    "| {} | {} | {} | {} | {} | {} | {fallos} |",
                     visor.nombre,
                     n(primera),
                     n(mediana),
+                    n(p95),
                     n(ms.first().copied()),
                     n(ms.last().copied())
                 ),
@@ -330,6 +455,38 @@ fn informe(
         for (_, fila) in filas {
             t += &fila;
             t.push('\n');
+        }
+    }
+    t
+}
+
+fn informe_de_detalles(lista: &[Visor], fotos: &[PathBuf], detalles: &[Detalle]) -> String {
+    let mut t = String::new();
+    for (f, foto) in fotos.iter().enumerate().filter(|(f, _)| detalles.iter().any(|d| d.foto == *f))
+    {
+        _ = writeln!(
+            t,
+            "\n## {}: después del primer cuadro\n\nMediana de {CORRIDAS_DETALLE} aperturas.\n\n| Visor | Aparece (ms) | Definitiva (ms) | Memoria máxima (MB) |\n|---|---:|---:|---:|",
+            nombre(foto)
+        );
+        for (v, visor) in lista.iter().enumerate() {
+            let del = |que: fn(&Detalle) -> Option<f64>| {
+                let mut x: Vec<f64> = detalles
+                    .iter()
+                    .filter(|d| d.foto == f && d.visor == v)
+                    .filter_map(que)
+                    .collect();
+                x.sort_by(f64::total_cmp);
+                x.get(x.len() / 2).map_or("—".into(), |x| format!("{x:.0}"))
+            };
+            _ = writeln!(
+                t,
+                "| {} | {} | {} | {} |",
+                visor.nombre,
+                del(|d| Some(d.primera)),
+                del(|d| d.definitiva),
+                del(|d| d.memoria)
+            );
         }
     }
     t

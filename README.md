@@ -117,7 +117,8 @@ Windows does not pass on the transparency of these two formats, so see-through a
 | Actual size / fit | <kbd>1</kbd> / <kbd>0</kbd> | Double-click toggles |
 | Move around a zoomed photo | | Drag |
 | Move the window | | Drag the photo when it is not zoomed, or the title bar |
-| Full screen / window | <kbd>F</kbd> or <kbd>F11</kbd> | |
+| Rotate clockwise (the file is not changed) | <kbd>R</kbd> | |
+| Full screen / window | <kbd>F</kbd> or <kbd>F11</kbd> | In full screen, click outside the photo |
 | Opening effect on / off | <kbd>E</kbd> | |
 | Open another image | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
 | Options menu | <kbd>Menu</kbd> or <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
@@ -182,9 +183,12 @@ You only need Linux and Docker:
 ```bash
 tools/compilar.sh --pruebas   # tests, lints and builds; leaves everything in dist/
 tools/probar-wine.sh          # uses the viewer and installer under Wine, saves screenshots
+tools/fuzz.sh 60              # feeds random files to the decoders for 60 seconds
 ```
 
 Wine has no compositor, so the [Windows workflow](.github/workflows/windows.yml) checks the translucent background and the opening effect on real Windows, along with HEIC, AVIF, color profiles and animations. Run it from the Actions tab.
+
+`tools/fotos/bajar.py` downloads photos from real cameras and phones from Wikimedia Commons, and `tools/fotos/comparar.py` checks that Zas shows them the same way Pillow does.
 
 Wine timings say nothing about Windows. For real numbers, see [How we measure](docs/measuring.md).
 
@@ -199,6 +203,7 @@ Wine timings say nothing about Windows. For real numbers, see [How we measure](d
 - [x] Animated images and color profiles
 - [x] HEIC and AVIF
 - [x] First published comparison, against ten other viewers
+- [x] Tests with random files and with photos from real cameras and phones
 - [ ] Repeat the comparison on more modest PCs
 - [ ] macOS version
 

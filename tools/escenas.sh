@@ -66,6 +66,58 @@ galeria() {
   cierra; echo LISTO
 }
 
+# Cada R es un cuarto de vuelta horario; al cambiar de foto se vuelve a ver como viene.
+girar() {
+  mkdir -p /tmp/r; cd /tmp/r
+  # Roja a la izquierda, verde arriba a la derecha y azul abajo a la derecha.
+  convert -size 3000x2000 xc:'#ff0000' -fill '#00ff00' -draw 'rectangle 1500,0 2999,999' \
+    -fill '#0000ff' -draw 'rectangle 1500,1000 2999,1999' -depth 8 PNG24:a.png
+  cp /tools/muestras/mueve.gif b.gif
+  cd /tmp; (wine zas.exe 'Z:\tmp\r\a.png' &)
+  espera_titulo 'a.png - Zas'; sleep 3
+  local v x=960 y=540 d=250
+  mira() { # rojo, verde y azul: dónde tiene que estar cada uno
+    espera_color "$1, rojo" $2 $3 ff0000; espera_color "$1, verde" $4 $5 00ff00; espera_color "$1, azul" $6 $7 0000ff
+  }
+  mira derecha 710 540 1210 290 1210 790
+  tecla r; mira 'un cuarto' 960 290 1160 790 760 790; espera_color 'parada: fondo al costado' 400 540 16181d; foto girar-1
+  tecla r; mira 'media vuelta' 1210 540 710 790 710 290
+  tecla 1; espera_color 'media vuelta, escala real' 300 200 0000ff; tecla 0
+  tecla r; mira 'tres cuartos' 960 790 760 290 1160 290; foto girar-3
+  # Hasta el borde: la versión a escala real también tiene que venir girada.
+  tecla 1; sleep 1.5; foto girar-3-real; espera_color 'tres cuartos, escala real' 300 200 00ff00
+  tecla r; mira 'vuelta entera' 710 540 1210 290 1210 790
+  tecla r r r r r; mira 'cinco seguidas' 960 290 1160 790 760 790
+  tecla Right; espera_titulo 'b.gif - Zas'; tecla r; espera_alternancia 'gif girado'
+  tecla Left; espera_titulo 'a.png - Zas'; mira 'al volver' 710 540 1210 290 1210 790
+  xdotool mousemove 960 540 click 3; sleep 0.5; tecla Down Down Down Return; mira 'desde el menú' 960 290 1160 790 760 790
+  cierra; echo LISTO
+}
+
+# A pantalla completa, un clic en el fondo pasa a la ventana; en la foto o al cerrar el menú, no.
+salir() {
+  preparar_carpeta
+  convert -size 400x300 xc:'#00ffff' /tmp/fotos/chica.png
+  (wine zas.exe 'Z:\tmp\fotos\chica.png' &)
+  espera_titulo 'chica.png - Zas'; sleep 3
+  local completa; completa=$(marco)
+  sigue() { sleep 0.8; [ "$(marco)" = "$completa" ] || echo "FALLA: $1: salió de la pantalla completa"; }
+  en_ventana() { sleep 0.8; [ "$(marco)" != "$completa" ] || echo "FALLA: $1: sigue a pantalla completa"; }
+  xdotool mousemove 960 540 click 1; sigue 'clic en la foto'
+  xdotool mousemove 960 540 click --repeat 2 --delay 60 1; sigue 'doble clic en la foto'
+  xdotool mousemove 200 200 mousedown 1; for i in 1 2 3 4; do xdotool mousemove $((200 + 20 * i)) 220; sleep .05; done
+  xdotool mouseup 1; sigue 'arrastre en el fondo'
+  xdotool mousemove 960 540 click 3; sleep 0.6; xdotool mousemove 100 900 click 1; sigue 'clic que cierra el menú'
+  sleep 0.5; xdotool mousemove 200 200 click 1; en_ventana 'clic en el fondo'; foto salir-ventana
+  xdotool mousemove 960 540; valor modo 'HKCU\Software\Zas' ModoVentana 0x1
+  tecla f; sigue 'F vuelve'
+  # El segundo clic de un doble clic cae ya en la ventana: no tiene que hacer zoom.
+  xdotool mousemove 500 400 click --repeat 2 --delay 60 1; en_ventana 'doble clic en el fondo'; foto salir-doble
+  espera_color 'sin zoom' 700 540 16181d; xdotool mousemove 960 540; tecla f; sleep 0.8; tecla Right; tecla End; espera_titulo 'foto 11.jpg - Zas'; sleep 0.5
+  xdotool mousemove 960 540 click 1; en_ventana 'clic en un mensaje de error'
+  cierra; echo LISTO
+}
+
 # Espera a ver los dos colores de una animación que alterna, dos veces cada uno.
 espera_alternancia() {
   local i
@@ -186,9 +238,9 @@ ventana() {
   reabre; (wine zas.exe 'Z:\tmp\fotos\foto 1.jpg' &)
   espera_titulo 'foto 1.jpg - Zas'; sleep 2
   [ "$(marco)" = "$despues" ] || echo "FALLA: reabrió en $(marco) y estaba en $despues"
-  # El menú: cuarta opción, color del fondo, blanco.
+  # El menú: quinta opción, color del fondo, blanco.
   xdotool mousemove 960 540 click 3; foto ventana-menu
-  tecla Down; tecla Down; tecla Down; tecla Down; tecla Right; foto ventana-submenu 0.4
+  tecla Down; tecla Down; tecla Down; tecla Down; tecla Down; tecla Right; foto ventana-submenu 0.4
   tecla Down; tecla Down; tecla Down; tecla Return; sleep 1; foto ventana-blanca
   valor color 'HKCU\Software\Zas' ColorFondo 0xffffff
   tecla f; sleep 1; espera_color 'fondo blanco' 20 540 ffffff

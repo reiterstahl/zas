@@ -48,6 +48,11 @@ impl Vista {
         (self.origen.0, self.origen.1, self.foto.0 * self.escala, self.foto.1 * self.escala)
     }
 
+    pub fn cae_en_la_foto(&self, (x, y): (f64, f64)) -> bool {
+        let (izquierda, arriba, ancho, alto) = self.rectangulo();
+        (izquierda..izquierda + ancho).contains(&x) && (arriba..arriba + alto).contains(&y)
+    }
+
     /// Cambia la escala dejando quieto el punto de la foto que está bajo el cursor.
     pub fn escalar_en(&mut self, punto: (f64, f64), escala: f64) {
         let minima = self.escala_ajustada();

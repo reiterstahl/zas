@@ -8,8 +8,15 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 pub type Resultado = Result<Arc<Foto>, Error>;
 type Tamano = (usize, usize);
-/// Lo que hay que rehacer si cambia: el tamaño y el fondo sobre el que se apoya lo transparente.
-type Destino = (Tamano, [u8; 3]);
+/// Lo que hay que rehacer si cambia.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Destino {
+    tamano: Tamano,
+    /// Sobre lo que se apoya lo transparente.
+    fondo: [u8; 3],
+    /// En cuartos de vuelta.
+    giro: u8,
+}
 
 /// Lo que pueden ocupar entre todas las fotos que se están abriendo. Las vecinas esperan a que haya
 /// lugar; la que se está mirando, nunca.
@@ -25,6 +32,7 @@ struct Reserva {
 struct Estado {
     /// Por orden de urgencia; la primera es la que se está mirando.
     deseadas: Vec<PathBuf>,
+    /// El giro es solo de la que se está mirando.
     destino: Destino,
     en_curso: HashSet<PathBuf>,
     listas: HashMap<PathBuf, (Destino, Resultado)>,
@@ -37,13 +45,22 @@ struct Estado {
 }
 
 impl Estado {
+    fn destino(&self, ruta: &Path) -> Destino {
+        let giro = if self.es_la_actual(ruta) { self.destino.giro } else { 0 };
+        Destino { giro, ..self.destino }
+    }
+
+    fn es_la_actual(&self, ruta: &Path) -> bool {
+        self.deseadas.first().is_some_and(|d| d == ruta)
+    }
+
     fn pendiente(&self, cuantas: usize) -> Option<PathBuf> {
         self.deseadas
             .iter()
             .take(cuantas)
             .find(|p| {
                 !self.en_curso.contains(*p)
-                    && self.listas.get(*p).is_none_or(|l| l.0 != self.destino)
+                    && self.listas.get(*p).is_none_or(|l| l.0 != self.destino(p))
             })
             .cloned()
     }
@@ -136,22 +153,25 @@ impl Cargador {
     }
 
     /// Reemplaza la lista de fotos deseadas y suelta la memoria de las que ya no hacen falta.
-    pub fn pedir(&self, deseadas: Vec<PathBuf>, tamano: Tamano, fondo: [u8; 3]) {
+    /// `giro`: cuartos de vuelta para la primera.
+    pub fn pedir(&self, deseadas: Vec<PathBuf>, tamano: Tamano, fondo: [u8; 3], giro: u8) {
         let mut e = self.0.estado();
         e.listas.retain(|p, _| deseadas.contains(p));
         e.deseadas = deseadas;
-        e.destino = (tamano, fondo);
+        e.destino = Destino { tamano, fondo, giro };
         drop(e);
         self.0.trabajo.notify_all();
     }
 
-    /// La foto, si ya está. Tras cambiar el tamaño o el fondo puede ser la anterior.
+    /// La foto, si ya está y con el giro pedido. Tras cambiar el tamaño o el fondo puede ser la anterior.
     pub fn obtener(&self, ruta: &Path) -> Option<Resultado> {
-        self.0.estado().listas.get(ruta).map(|l| l.1.clone())
+        let e = self.0.estado();
+        let giro = e.destino(ruta).giro;
+        e.listas.get(ruta).filter(|l| l.0.giro == giro).map(|l| l.1.clone())
     }
 
-    /// Abre a escala real la foto que se está mirando, con el fondo del último `pedir`. Si antes de
-    /// terminar se mira otra, cambia el fondo o se vuelve a llamar, entrega `Error::Cancelada`.
+    /// Abre a escala real la foto que se está mirando, con el fondo y el giro del último `pedir`.
+    /// Si antes de terminar cambia algo de eso o se vuelve a llamar, entrega `Error::Cancelada`.
     pub fn completa(
         &self,
         ruta: PathBuf,
@@ -161,14 +181,16 @@ impl Cargador {
         let c = self.0.clone();
         let mut e = c.estado();
         e.completa += 1;
-        let (turno, fondo, id) = (e.completa, e.destino.1, e.nueva_reserva());
+        let (turno, d, id) = (e.completa, e.destino, e.nueva_reserva());
         drop(e);
         std::thread::spawn(move || {
             let sirve = |e: &Estado| {
-                e.completa == turno && e.destino.1 == fondo && e.deseadas.first() == Some(&ruta)
+                e.completa == turno
+                    && (e.destino.fondo, e.destino.giro) == (d.fondo, d.giro)
+                    && e.es_la_actual(&ruta)
             };
             let permiso = |paso| c.permitir(id, paso, sirve, |_| true);
-            let mut r = abrir_completa(&ruta, max_lado, fondo, &permiso);
+            let mut r = abrir_completa(&ruta, max_lado, d.fondo, d.giro, &permiso);
             if !permiso(Paso::Seguir) {
                 r = Err(Error::Cancelada);
             }
@@ -202,17 +224,19 @@ fn trabajar(c: &Compartido, cuantas: usize) {
             continue;
         };
         e.en_curso.insert(ruta.clone());
-        let destino = e.destino;
+        let destino = e.destino(&ruta);
         let id = e.nueva_reserva();
         // La que se está mirando usa toda la máquina; las vecinas se reparten lo que quede.
-        let actual = e.deseadas.first() == Some(&ruta);
+        let actual = e.es_la_actual(&ruta);
         let hilos = if actual { nucleos() } else { nucleos() / 4 };
         drop(e);
-        let sirve = |e: &Estado| e.deseadas.contains(&ruta);
+        let sirve =
+            |e: &Estado| e.deseadas.contains(&ruta) && e.destino(&ruta).giro == destino.giro;
         // Una vecina puede pasar a ser la que se mira mientras espera.
-        let urgente = |e: &Estado| e.deseadas.first() == Some(&ruta);
+        let urgente = |e: &Estado| e.es_la_actual(&ruta);
         let permiso = |paso| c.permitir(id, paso, sirve, urgente);
-        let r = abrir_con(&ruta, destino.0, destino.1, hilos, &permiso).map(Arc::new);
+        let r = abrir_con(&ruta, destino.tamano, destino.fondo, destino.giro, hilos, &permiso)
+            .map(Arc::new);
         e = c.estado();
         e.en_curso.remove(&ruta);
         e.reservas.remove(&id);
@@ -251,27 +275,64 @@ mod pruebas {
         };
         let ancho = |r: &Path| c.obtener(r).map(|f| f.unwrap().mapa.ancho);
 
-        c.pedir(rutas[..3].to_vec(), (32, 32), [0; 3]);
+        c.pedir(rutas[..3].to_vec(), (32, 32), [0; 3], 0);
         esperar(3);
         assert!(rutas[..3].iter().all(|r| ancho(r) == Some(32)));
         assert_eq!(ancho(&rutas[3]), None);
 
-        c.pedir(rutas[2..5].to_vec(), (32, 32), [0; 3]);
+        c.pedir(rutas[2..5].to_vec(), (32, 32), [0; 3], 0);
         esperar(2);
         assert_eq!(ancho(&rutas[0]), None);
         assert_eq!(ancho(&rutas[4]), Some(32));
 
-        c.pedir(vec![rutas[4].clone()], (16, 16), [0; 3]);
+        c.pedir(vec![rutas[4].clone()], (16, 16), [0; 3], 0);
         assert_eq!(ancho(&rutas[4]), Some(32), "sirve la anterior mientras llega la nueva");
         esperar(1);
         assert_eq!(ancho(&rutas[4]), Some(16));
 
-        c.pedir(vec![rutas[4].clone()], (16, 16), [9; 3]);
+        c.pedir(vec![rutas[4].clone()], (16, 16), [9; 3], 0);
         esperar(1); // otro fondo: se rehace
 
-        c.pedir(vec![dir.join("falta.png")], (16, 16), [0; 3]);
+        c.pedir(vec![dir.join("falta.png")], (16, 16), [0; 3], 0);
         esperar(1);
         assert!(c.obtener(&dir.join("falta.png")).unwrap().is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn solo_gira_la_que_se_esta_mirando() {
+        let (dir, rutas) = carpeta("giro", 2, 8);
+        for r in &rutas {
+            image::RgbImage::new(64, 32).save(r).unwrap();
+        }
+        let (tx, rx) = mpsc::channel();
+        let c = Cargador::nuevo(move || _ = tx.send(()));
+        c.adelantar_vecinas();
+        let hasta = |ruta: &PathBuf, medida| {
+            let ver = || c.obtener(ruta).map(|f| f.unwrap()).map(|f| (f.mapa.ancho, f.mapa.alto));
+            while ver() != Some(medida) {
+                rx.recv_timeout(Duration::from_secs(10)).expect("no llegó");
+            }
+        };
+        let (a, b) = (rutas[0].clone(), rutas[1].clone());
+        let pedir = |primera: &PathBuf, otra: &PathBuf, giro| {
+            c.pedir(vec![primera.clone(), otra.clone()], (32, 32), [0; 3], giro)
+        };
+        pedir(&a, &b, 0);
+        hasta(&a, (32, 16));
+        hasta(&b, (32, 16));
+        pedir(&a, &b, 1);
+        // La que no está girada ya no sirve, ni siquiera mientras tanto.
+        assert!(c.obtener(&a).is_none_or(|f| f.unwrap().mapa.ancho == 16));
+        hasta(&a, (16, 32));
+        hasta(&b, (32, 16));
+        let (tx, completa) = mpsc::channel();
+        c.completa(a.clone(), 16384, move |r| _ = tx.send(r.map(|f| (f.mapa.ancho, f.mapa.alto))));
+        assert_eq!(completa.recv_timeout(Duration::from_secs(10)).unwrap(), Ok((32, 64)));
+        // Al pasar a la otra, esta vuelve a su lugar.
+        pedir(&b, &a, 0);
+        hasta(&b, (32, 16));
+        hasta(&a, (32, 16));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -320,12 +381,12 @@ mod pruebas {
         // La que espera sigue si pasa a ser la que se mira, y se va si deja de hacer falta.
         let espera = pedir(5, Paso::Decodificar(200), &b);
         assert!(espera.recv_timeout(un_rato).is_err());
-        c.pedir(vec![b.clone()], (9, 9), [0; 3]);
+        c.pedir(vec![b.clone()], (9, 9), [0; 3], 0);
         assert_eq!(espera.recv_timeout(pronto), Ok(true));
         c.0.estado().deseadas = vec![b.clone(), a.clone()];
         let espera = pedir(6, Paso::Leer(1), &a);
         assert!(espera.recv_timeout(un_rato).is_err());
-        c.pedir(vec![b], (9, 9), [0; 3]);
+        c.pedir(vec![b], (9, 9), [0; 3], 0);
         assert_eq!(espera.recv_timeout(pronto), Ok(false));
     }
 
@@ -336,7 +397,7 @@ mod pruebas {
         let c = Cargador::con_presupuesto(move || _ = tx.send(()), 1);
         c.adelantar_vecinas();
         for vuelta in 0..20 {
-            c.pedir(rutas.clone(), (32 + vuelta, 32 + vuelta), [0; 3]);
+            c.pedir(rutas.clone(), (32 + vuelta, 32 + vuelta), [0; 3], 0);
             for _ in 0..4 {
                 rx.recv_timeout(Duration::from_secs(10)).expect("se trabó");
             }
@@ -356,7 +417,7 @@ mod pruebas {
             c.completa(ruta.clone(), 16384, move |r| _ = tx.send(r.map(|f| f.mapa.ancho)));
             move || rx.recv_timeout(Duration::from_secs(20)).unwrap()
         };
-        let mirar = |ruta: &PathBuf, fondo| c.pedir(vec![ruta.clone()], (16, 16), [fondo; 3]);
+        let mirar = |ruta: &PathBuf, fondo| c.pedir(vec![ruta.clone()], (16, 16), [fondo; 3], 0);
 
         mirar(&rutas[0], 0);
         assert_eq!(completa(&rutas[0])(), Ok(3000));

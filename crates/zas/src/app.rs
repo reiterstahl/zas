@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, pose};
-use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Vista, encajar};
+use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 pub const PACIENCIA: Duration = Duration::from_millis(150);
@@ -70,6 +70,8 @@ pub enum Mensaje {
 
 struct Mostrada {
     ruta: PathBuf,
+    /// Cuartos de vuelta que tiene `foto`.
+    giro: u8,
     foto: Arc<Foto>,
     textura: Option<Textura>,
     completa: Completa,
@@ -98,6 +100,10 @@ pub struct App {
     mostrada: Option<Mostrada>,
     /// La que se está reproduciendo, y de qué archivo es.
     animacion: Option<(PathBuf, Animacion)>,
+    /// El último cuadro que se mostró, sin girar.
+    cuadro: Option<Mapa>,
+    /// Cuartos de vuelta que se le dieron a la foto actual. Las demás se ven como vienen.
+    giro: u8,
     /// El texto y su motivo.
     error: Option<(String, zas_nucleo::Error)>,
     esperando: Option<Instant>,
@@ -143,6 +149,8 @@ impl App {
             hacia: 1,
             mostrada: None,
             animacion: None,
+            cuadro: None,
+            giro: 0,
             error: None,
             esperando: None,
             pedidos: 0,
@@ -175,6 +183,7 @@ impl App {
         self.movimiento_pendiente = 0;
         self.carpeta_leida = false;
         self.hacia = 1;
+        self.giro = 0;
         self.galeria = Some(Galeria::de_una(ruta));
         self.pedir();
         // Con la ventana ya abierta no hay primer cuadro que cuidar.
@@ -225,8 +234,10 @@ impl App {
     // --- Carga ---------------------------------------------------------------------------------
 
     fn pedir(&mut self) {
-        let Some(g) = &self.galeria else { return };
-        self.cargador.pedir(g.cercanas(self.hacia), self.tamano, self.opciones.aspecto.color);
+        if self.galeria.is_none() {
+            return;
+        }
+        self.encargar();
         self.esperando = Some(Instant::now());
         self.error = None;
         self.revisar();
@@ -237,6 +248,13 @@ impl App {
         }
     }
 
+    /// Le dice al cargador qué fotos hacen falta, y cómo.
+    fn encargar(&self) {
+        let Some(g) = &self.galeria else { return };
+        let color = self.opciones.aspecto.color;
+        self.cargador.pedir(g.cercanas(self.hacia), self.tamano, color, self.giro);
+    }
+
     /// Muestra la foto actual si ya terminó de cargar.
     fn revisar(&mut self) {
         let Some(g) = &self.galeria else { return };
@@ -244,7 +262,8 @@ impl App {
         let Some(resultado) = self.cargador.obtener(ruta) else { return };
         match resultado {
             Ok(foto) => {
-                let misma = self.mostrada.as_ref().is_some_and(|m| m.ruta == ruta);
+                let misma =
+                    self.mostrada.as_ref().is_some_and(|m| m.ruta == ruta && m.giro == self.giro);
                 if misma && self.mostrada.as_ref().is_some_and(|m| Arc::ptr_eq(&m.foto, &foto)) {
                     self.esperando = None;
                     // Pudo cancelarse mientras se miraba otra.
@@ -261,7 +280,8 @@ impl App {
                     Some(m) if misma => m.completa,
                     _ => Completa::No,
                 };
-                self.mostrada = Some(Mostrada { ruta, foto, textura: None, completa });
+                self.mostrada =
+                    Some(Mostrada { ruta, giro: self.giro, foto, textura: None, completa });
                 self.error = None;
             }
             Err(e) => {
@@ -285,12 +305,8 @@ impl App {
                     let pasos = std::mem::take(&mut self.movimiento_pendiente);
                     if pasos != 0 {
                         self.mover(pasos, false);
-                    } else if let Some(g) = &self.galeria {
-                        self.cargador.pedir(
-                            g.cercanas(self.hacia),
-                            self.tamano,
-                            self.opciones.aspecto.color,
-                        );
+                    } else {
+                        self.encargar();
                     }
                 }
             }
@@ -353,6 +369,7 @@ impl App {
         if self.animacion.as_ref().map(|a| &a.0) == ruta {
             return;
         }
+        self.cuadro = None;
         self.animacion = ruta.cloned().map(|ruta| {
             let buzon = self.buzon.clone();
             let avisar = move || buzon.enviar(Mensaje::Cuadro);
@@ -372,9 +389,11 @@ impl App {
         };
         // El aviso pudo ser de una animación anterior, que ya no está.
         if m.ruta == *ruta
-            && let Some(t) = a.tomar().and_then(|mapa| gpu.subir(&mapa).ok())
+            && let Some(cuadro) = a.tomar()
+            && let Some(t) = subir_girado(gpu, &cuadro, m.giro)
         {
             m.completa = Completa::Lista(t);
+            self.cuadro = Some(cuadro);
             self.pintar();
         }
     }
@@ -406,7 +425,7 @@ impl App {
         }
         let (Some(m), Some(gpu)) = (&mut self.mostrada, &self.gpu) else { return };
         // Puede seguir a la vista la anterior, mientras carga otra.
-        if self.galeria.as_ref().is_none_or(|g| g.actual() != m.ruta) {
+        if self.galeria.as_ref().is_none_or(|g| g.actual() != m.ruta) || m.giro != self.giro {
             return;
         }
         let entera = (m.foto.mapa.ancho, m.foto.mapa.alto) == m.foto.original;
@@ -450,8 +469,37 @@ impl App {
         let (n, total) = g.posicion();
         self.rotular(format!("{}  ·  {n} / {total}", nombre(g.actual())));
         if movio {
+            self.giro = 0;
             self.pedir();
         }
+        self.pintar();
+    }
+
+    /// Un cuarto de vuelta en el sentido de las agujas del reloj. Solo para verla: el archivo no cambia.
+    pub fn girar(&mut self) {
+        let Some(g) = &self.galeria else { return };
+        if self.error.is_some() {
+            return;
+        }
+        self.giro = (self.giro + 1) % 4;
+        if let Some(m) = self.mostrada.as_mut().filter(|m| m.ruta == g.actual()) {
+            // Se gira ya mismo lo que está a la vista; la versión a la medida justa llega enseguida.
+            let vueltas = (self.giro + 4 - m.giro) % 4;
+            let o = Orientacion::NORMAL.girar(vueltas);
+            m.foto = Arc::new(Foto {
+                mapa: o.copiar(&m.foto.mapa),
+                original: o.dimensiones(m.foto.original.0, m.foto.original.1),
+                ..*m.foto
+            });
+            m.giro = self.giro;
+            m.textura = None;
+            let cuadro = self.cuadro.as_ref().filter(|_| m.foto.animada).zip(self.gpu.as_ref());
+            m.completa = cuadro
+                .and_then(|(c, gpu)| subir_girado(gpu, c, m.giro))
+                .map_or(Completa::No, Completa::Lista);
+            self.vista = Vista::nueva(self.tamano, m.foto.original);
+        }
+        self.pedir();
         self.pintar();
     }
 
@@ -480,6 +528,10 @@ impl App {
         self.completar();
         self.rotular(porcentaje(self.vista.escala()));
         self.pintar();
+    }
+
+    pub fn cae_en_la_foto(&self, punto: (f64, f64)) -> bool {
+        self.mostrada.is_some() && self.vista.cae_en_la_foto(punto)
     }
 
     /// `true` si hay algo que arrastrar.
@@ -811,6 +863,13 @@ impl App {
             m.completa = Completa::No;
         }
     }
+}
+
+fn subir_girado(gpu: &Gpu, m: &Mapa, giro: u8) -> Option<Textura> {
+    if giro == 0 {
+        return gpu.subir(m).ok();
+    }
+    gpu.subir(&Orientacion::NORMAL.girar(giro).copiar(m)).ok()
 }
 
 fn nombre(ruta: &Path) -> String {

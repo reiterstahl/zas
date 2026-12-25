@@ -38,8 +38,9 @@ pub fn jpeg(datos: &[u8]) -> bool {
 
 /// Cualquier archivo: se abre bien o da un error, reducido y a escala real.
 pub fn abrir(datos: &[u8]) {
+    let giro = datos.len() as u8 % 4;
     for (destino, a_pantalla) in [((97, 61), true), ((16384, 16384), false)] {
-        let r = interpretar(datos, destino, [1, 2, 3], a_pantalla, 3, &permiso);
+        let r = interpretar(datos, destino, [1, 2, 3], giro, a_pantalla, 3, &permiso);
         if let Ok(f) = r {
             entera(&f.mapa);
             assert!(f.mapa.ancho <= destino.0 && f.mapa.alto <= destino.1);

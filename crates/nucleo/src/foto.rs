@@ -1,10 +1,11 @@
-use crate::animacion::puede_moverse;
+use crate::animacion::{paleta_cortada, puede_moverse};
 use crate::color::{Perfil, icc_de_heif, icc_de_jpeg};
 use crate::jpeg::{self, Factores, MAX_PIXELES};
 use crate::permiso::{Lector, siempre};
 use crate::{Mapa, Orientacion, Paso, Permiso, encajar, reducir, reservar};
 use image::{ColorType, DynamicImage, ImageDecoder, ImageReader, Limits, RgbaImage};
 use std::io::Read;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -54,17 +55,19 @@ pub fn abrir(
     fondo: [u8; 3],
     hilos: usize,
 ) -> Result<Foto, Error> {
-    abrir_con(ruta, destino, fondo, hilos, &siempre)
+    abrir_con(ruta, destino, fondo, 0, hilos, &siempre)
 }
 
+/// `giro`: cuántos cuartos de vuelta sumarle a la foto derecha.
 pub fn abrir_con(
     ruta: &Path,
     destino: (usize, usize),
     fondo: [u8; 3],
+    giro: u8,
     hilos: usize,
     permiso: Permiso,
 ) -> Result<Foto, Error> {
-    preparar(ruta, destino, fondo, true, hilos, permiso)
+    preparar(ruta, destino, (fondo, giro), true, hilos, permiso)
 }
 
 /// Cuántos hilos vale la pena usar para una sola foto.
@@ -77,15 +80,16 @@ pub fn abrir_completa(
     ruta: &Path,
     max_lado: usize,
     fondo: [u8; 3],
+    giro: u8,
     permiso: Permiso,
 ) -> Result<Foto, Error> {
-    preparar(ruta, (max_lado, max_lado), fondo, false, nucleos(), permiso)
+    preparar(ruta, (max_lado, max_lado), (fondo, giro), false, nucleos(), permiso)
 }
 
 fn preparar(
     ruta: &Path,
     destino: (usize, usize),
-    fondo: [u8; 3],
+    (fondo, giro): ([u8; 3], u8),
     a_pantalla: bool,
     hilos: usize,
     permiso: Permiso,
@@ -94,7 +98,8 @@ fn preparar(
     leer(ruta, permiso)
         .and_then(|datos| {
             let leer = t.elapsed();
-            let mut foto = interpretar(&datos, destino, fondo, a_pantalla, hilos, permiso)?;
+            let mut foto =
+                a_salvo(|| interpretar(&datos, destino, fondo, giro, a_pantalla, hilos, permiso))?;
             foto.etapas.leer = leer;
             Ok(foto)
         })
@@ -124,11 +129,17 @@ fn leer(ruta: &Path, permiso: Permiso) -> Result<Vec<u8>, Error> {
     Ok(datos)
 }
 
+/// Un archivo dañado puede hacer tropezar a quien lo decodifica. Que no se lleve puesto al visor.
+pub fn a_salvo<T>(abrir: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    catch_unwind(AssertUnwindSafe(abrir)).unwrap_or(Err(Error::Danada))
+}
+
 /// Abre una foto que ya está en memoria.
 pub fn interpretar(
     datos: &[u8],
     destino: (usize, usize),
     fondo: [u8; 3],
+    giro: u8,
     a_pantalla: bool,
     hilos: usize,
     permiso: Permiso,
@@ -136,7 +147,7 @@ pub fn interpretar(
     let t = Instant::now();
     let mut animada = false;
     let (mapa, original, orientacion, icc) = if datos.starts_with(&[0xFF, 0xD8]) {
-        let o = Orientacion::de_jpeg(datos);
+        let o = Orientacion::de_jpeg(datos).girar(giro);
         let max = o.dimensiones(destino.0, destino.1);
         let factores = if a_pantalla { Factores::Potencias } else { Factores::Octavos };
         let icc = icc_de_jpeg(datos);
@@ -145,7 +156,8 @@ pub fn interpretar(
         (mapa, original, o, icc)
     } else {
         animada = puede_moverse(datos);
-        otros_formatos(datos, fondo, permiso)?
+        let (mapa, original, o, icc) = otros_formatos(datos, fondo, permiso)?;
+        (mapa, original, o.girar(giro), icc)
     };
     let decodificar = t.elapsed();
     if !permiso(Paso::Seguir) {
@@ -183,6 +195,9 @@ fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Deco
         let opaca = mapa.bgrx.as_chunks::<4>().0.iter().fold(255, |o, p| o & p[3]) == 255;
         let icc = if opaca { icc } else { apoyar_con_perfil(&mut mapa, fondo, icc) };
         return Ok((mapa, original, Orientacion::NORMAL, icc));
+    }
+    if paleta_cortada(datos) {
+        return Err(Error::Danada);
     }
     let error = |_| Error::Danada;
     let mut lector = ImageReader::new(Lector::nuevo(datos, permiso))
@@ -305,9 +320,77 @@ mod pruebas {
         assert_eq!((f.original, f.mapa.ancho, f.mapa.alto), ((20, 40), 10, 20));
         assert!(parecido(pixel(&f.mapa, 5, 2), [0, 0, 255]), "arriba va el rojo");
         assert!(parecido(pixel(&f.mapa, 5, 17), [255, 0, 0]), "abajo va el azul");
-        let c = abrir_completa(&ruta, 16384, FONDO, &siempre).unwrap();
+        let c = abrir_completa(&ruta, 16384, FONDO, 0, &siempre).unwrap();
         assert_eq!((c.mapa.ancho, c.mapa.alto), (20, 40));
         std::fs::remove_file(ruta).unwrap();
+    }
+
+    #[test]
+    fn el_giro_se_suma_al_de_la_camara_y_la_foto_entra_igual() {
+        let (rojo, azul) = ([0, 0, 255], [255, 0, 0]);
+        let mut acostado = jpeg();
+        acostado.splice(2..2, app1(6, true));
+        let mut png = Cursor::new(Vec::new());
+        RgbaImage::from_fn(40, 20, |x, _| {
+            Rgba([255 * (x < 20) as u8, 0, 255 * (x >= 20) as u8, 255])
+        })
+        .write_to(&mut png, ImageFormat::Png)
+        .unwrap();
+        // De qué lado queda el rojo tras cada cuarto de vuelta: 0 izquierda, 1 arriba, 2 derecha, 3 abajo.
+        for (nombre, datos, al_abrir) in
+            [("g.jpg", jpeg(), 0), ("g6.jpg", acostado, 1), ("g.png", png.into_inner(), 0)]
+        {
+            let ruta = guardar(nombre, &datos);
+            for giro in 0..4u8 {
+                let lado = (al_abrir + giro as usize) % 4;
+                let parada = lado % 2 == 1;
+                let entera = if parada { (20, 40) } else { (40, 20) };
+                let chica = if parada { (10, 20) } else { (20, 10) };
+                let f = abrir_con(&ruta, (20, 20), FONDO, giro, 2, &siempre).unwrap();
+                let c = abrir_completa(&ruta, 16384, FONDO, giro, &siempre).unwrap();
+                assert_eq!((f.original, (f.mapa.ancho, f.mapa.alto)), (entera, chica));
+                assert_eq!((c.original, (c.mapa.ancho, c.mapa.alto)), (entera, entera));
+                for m in [&f.mapa, &c.mapa] {
+                    let (w, h) = (m.ancho, m.alto);
+                    let puntas = [(1, h / 2), (w / 2, 1), (w - 2, h / 2), (w / 2, h - 2)];
+                    let ver = |l: usize| pixel(m, puntas[l % 4].0, puntas[l % 4].1);
+                    assert!(parecido(ver(lado), rojo), "{nombre} {giro}");
+                    assert!(parecido(ver(lado + 2), azul), "{nombre} {giro}");
+                }
+            }
+            std::fs::remove_file(ruta).unwrap();
+        }
+    }
+
+    #[test]
+    fn un_png_con_la_paleta_cortada_da_error_y_un_tropiezo_ajeno_tambien() {
+        let trozo = |tipo: &[u8; 4], datos: &[u8]| {
+            let mut v = (datos.len() as u32).to_be_bytes().to_vec();
+            v.extend(tipo);
+            v.extend(datos);
+            v.extend(crc32(&v[4..]).to_be_bytes());
+            v
+        };
+        for largo in [3, 6, 4, 5, 49, 50] {
+            let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+            png.extend(trozo(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 3, 0, 0, 0]));
+            png.extend(trozo(b"PLTE", &vec![7; largo]));
+            // Los dos bytes de un píxel, comprimidos sin comprimir.
+            png.extend(trozo(b"IDAT", &[0x78, 1, 1, 2, 0, 0xFD, 0xFF, 0, 0, 0, 2, 0, 1]));
+            png.extend(trozo(b"IEND", b""));
+            let ruta = guardar("paleta.png", &png);
+            let r = abrir(&ruta, (9, 9), FONDO, 1).map(|f| f.mapa.bgrx);
+            let bien = if largo % 3 == 0 { Ok(vec![7, 7, 7, 255]) } else { Err(Error::Danada) };
+            assert_eq!(r, bien, "{largo}");
+            std::fs::remove_file(ruta).unwrap();
+        }
+        assert_eq!(a_salvo::<()>(|| panic!("a propósito")), Err(Error::Danada));
+    }
+
+    fn crc32(datos: &[u8]) -> u32 {
+        !datos.iter().fold(!0, |c, &b| {
+            (0..8).fold(c ^ b as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 })
+        })
     }
 
     #[test]
@@ -399,7 +482,7 @@ mod pruebas {
                 pasos.set(pasos.get() + 1);
                 pasos.get() <= n
             };
-            abrir_con(&ruta, (100, 100), FONDO, 1, &permiso).map(|_| ())
+            abrir_con(&ruta, (100, 100), FONDO, 0, 1, &permiso).map(|_| ())
         };
         assert_eq!(hasta(usize::MAX), Ok(()));
         let total = pasos.get();

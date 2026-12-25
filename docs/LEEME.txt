@@ -8,7 +8,9 @@ Para usarlo como visor predeterminado conviene el instalador.
   Doble clic         tamaño real / ajustar
   Arrastrar          moverse con zoom, o mover la ventana
   Clic derecho       opciones: fondo, transparencia, ventana, idioma
+  R                  girar la foto (el archivo no cambia)
   F o F11            pantalla completa / ventana
+  Clic en el fondo   salir de la pantalla completa
   E                  efecto de apertura sí / no
   Ctrl+O             abrir otra
   Esc                cerrar
@@ -33,7 +35,9 @@ To use it as your default viewer, the installer is a better choice.
   Double-click       actual size / fit
   Drag               move around when zoomed, or move the window
   Right-click        options: background, transparency, window, language
+  R                  rotate the photo (the file is not changed)
   F or F11           full screen / window
+  Click outside      leave full screen
   E                  opening effect on / off
   Ctrl+O             open another
   Esc                close

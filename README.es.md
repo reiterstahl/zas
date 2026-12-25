@@ -117,7 +117,8 @@ Windows no entrega la transparencia de estos dos formatos: las partes transparen
 | Tamaño real / ajustar | <kbd>1</kbd> / <kbd>0</kbd> | Doble clic alterna |
 | Moverse por una foto ampliada | | Arrastrar |
 | Mover la ventana | | Arrastrar la foto sin ampliar, o la barra de título |
-| Pantalla completa / ventana | <kbd>F</kbd> o <kbd>F11</kbd> | |
+| Girar en el sentido del reloj (el archivo no cambia) | <kbd>R</kbd> | |
+| Pantalla completa / ventana | <kbd>F</kbd> o <kbd>F11</kbd> | A pantalla completa, un clic fuera de la foto |
 | Efecto de apertura sí / no | <kbd>E</kbd> | |
 | Abrir otra imagen | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarla sobre la ventana |
 | Menú de opciones | <kbd>Menú</kbd> o <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
@@ -180,9 +181,12 @@ Solo hacen falta Linux y Docker:
 ```bash
 tools/compilar.sh --pruebas   # pruebas, clippy y compilación; deja todo en dist/
 tools/probar-wine.sh          # usa el visor y el instalador en Wine y guarda capturas
+tools/fuzz.sh 60              # le da archivos al azar a los decodificadores durante 60 segundos
 ```
 
 Wine no tiene compositor: el fondo traslúcido y el efecto de apertura se comprueban en un Windows real, junto con HEIC, AVIF, los perfiles de color y las animaciones, con el [flujo «Windows»](.github/workflows/windows.yml), que se lanza desde la pestaña Actions.
+
+`tools/fotos/bajar.py` baja de Wikimedia Commons fotos de cámaras y celulares reales, y `tools/fotos/comparar.py` comprueba que Zas las muestre igual que Pillow.
 
 Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [Cómo se mide](docs/medicion.es.md).
 
@@ -197,6 +201,7 @@ Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [C
 - [x] Imágenes animadas y perfiles de color
 - [x] HEIC y AVIF
 - [x] Primera comparación publicada, contra diez visores
+- [x] Pruebas con archivos al azar y con fotos de cámaras y celulares reales
 - [ ] Repetir la comparación en computadoras más modestas
 - [ ] Versión para macOS
 

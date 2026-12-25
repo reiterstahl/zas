@@ -1,7 +1,7 @@
 //! GIF, WebP y PNG animados: un hilo prepara cada cuadro y lo entrega cuando le toca.
 
 use crate::color::Perfil;
-use crate::foto::{a_mapa, apoyar, limites};
+use crate::foto::{a_mapa, a_salvo, apoyar, limites};
 use crate::jpeg::MAX_PIXELES;
 use crate::{Error, Mapa};
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
@@ -43,7 +43,7 @@ impl Animacion {
     pub fn nueva(ruta: PathBuf, fondo: [u8; 3], avisar: impl Fn() + Send + 'static) -> Self {
         let c = Arc::new(Compartido::default());
         let suyo = c.clone();
-        std::thread::spawn(move || _ = reproducir(&suyo, ruta, fondo, avisar));
+        std::thread::spawn(move || _ = a_salvo(|| reproducir(&suyo, ruta, fondo, avisar)));
         Self(c)
     }
 
@@ -69,20 +69,27 @@ pub fn puede_moverse(datos: &[u8]) -> bool {
         Ok(ImageFormat::WebP) => {
             datos.get(12..16) == Some(b"VP8X") && datos.get(20).is_some_and(|b| b & 2 != 0)
         }
-        Ok(ImageFormat::Png) => {
-            // Si es animado, el bloque acTL viene antes de los datos de la imagen.
-            let mut p = 8;
-            while let Some(&[a, b, c, d, ref tipo @ ..]) = datos.get(p..p + 8) {
-                match tipo {
-                    b"acTL" => return true,
-                    b"IDAT" => return false,
-                    _ => p += 12 + u32::from_be_bytes([a, b, c, d]) as usize,
-                }
-            }
-            false
-        }
+        // Si es animado, el bloque acTL viene antes de los datos de la imagen.
+        Ok(ImageFormat::Png) => encabezado_png(datos).any(|(tipo, _)| tipo == b"acTL"),
         _ => false,
     }
+}
+
+/// Tipo y largo de los bloques de un PNG que vienen antes de la imagen.
+fn encabezado_png(datos: &[u8]) -> impl Iterator<Item = (&[u8], usize)> {
+    let mut p = 8;
+    std::iter::from_fn(move || {
+        let (largo, tipo) = datos.get(p..p + 8)?.split_at(4);
+        let largo = u32::from_be_bytes(largo.try_into().ok()?) as usize;
+        p += 12 + largo;
+        (tipo != b"IDAT").then_some((tipo, largo))
+    })
+}
+
+/// Los colores van de a tres bytes. Si la lista está cortada, la biblioteca de PNG entra en pánico.
+pub fn paleta_cortada(datos: &[u8]) -> bool {
+    datos.starts_with(b"\x89PNG")
+        && encabezado_png(datos).any(|(tipo, largo)| tipo == b"PLTE" && largo % 3 != 0)
 }
 
 type Lector<'a> = Cursor<&'a [u8]>;
@@ -104,6 +111,9 @@ pub fn cuadros(datos: &[u8]) -> Result<(Frames<'_>, Option<Perfil>), Error> {
             return Err(ImageError::Limits(LimitError::from_kind(e)));
         }
         Ok(())
+    }
+    if paleta_cortada(datos) {
+        return Err(Error::Danada);
     }
     let lector: Lector = Cursor::new(datos);
     match guess_format(datos) {

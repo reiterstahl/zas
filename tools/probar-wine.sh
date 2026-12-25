@@ -15,7 +15,7 @@ en_wine() {
       wineboot -i >/dev/null 2>&1; wine reg add "HKCU\\Software\\Wine\\WineDbg" /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1; . /tools/escenas.sh; '"$orden" >"$salida/$nombre.txt" 2>&1
 }
 # De a tres: cada una levanta su propio Wine y dibuja con el procesador.
-read -ra escenas <<<"${ESCENAS:-galeria zoom bienvenida mediciones apertura instalador ventana formatos vaiven}"
+read -ra escenas <<<"${ESCENAS:-galeria zoom bienvenida mediciones apertura instalador ventana formatos vaiven girar salir}"
 for ((i = 0; i < ${#escenas[@]}; i += 3)); do
   for e in "${escenas[@]:i:3}"; do rm -f "$salida/$e.txt"; en_wine "$e" "$e" & done
   wait

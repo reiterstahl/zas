@@ -1,0 +1,29 @@
+# Una vez por semana le da a Zas miles de archivos al azar. Los casos interesantes se guardan de una corrida a la
+# otra, así cada una llega más lejos.
+name: Fuzzing
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 7 * * 1"
+permissions:
+  contents: read
+concurrency:
+  group: fuzzing
+jobs:
+  fuzzing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .cache/fuzz
+          key: fuzz-${{ github.run_id }}
+          restore-keys: fuzz-
+      - run: CPUS=1 CPUS_COMPILAR=4 tools/fuzz.sh 1200
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hallazgos
+          path: fuzz/artifacts/
+          retention-days: 30

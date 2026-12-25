@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::Diagnostics::Debug::OutputDebugStringW;
@@ -39,6 +39,10 @@ thread_local! {
     static ARRASTRE: Cell<Option<Arrastre>> = const { Cell::new(None) };
     /// El borde de la ventana está siendo arrastrado: la foto se recarga al soltarlo.
     static REDIMENSIONANDO: Cell<bool> = const { Cell::new(false) };
+    /// Cuándo se cerró el menú sin elegir nada: el clic que lo cierra no pide otra cosa.
+    static MENU_CERRADO: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Cuándo se salió de la pantalla completa con un clic: puede ser la mitad de un doble clic.
+    static SALIDA: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// Qué se mueve con el botón apretado, y la última posición del ratón.
@@ -48,6 +52,8 @@ enum Arrastre {
     Foto(i32, i32),
     /// La ventana entera, tomada desde cualquier parte. Hasta que el ratón no se aleja es un clic.
     Ventana(i32, i32),
+    /// Nada: a pantalla completa, un clic fuera de la foto pasa a la ventana.
+    Salida(i32, i32),
 }
 
 /// Entrega mensajes a la ventana desde cualquier hilo.
@@ -105,7 +111,7 @@ pub fn ejecutar() {
         let r = if completa { pantalla.rcMonitor } else { centrado(&pantalla.rcWork) };
         let destino = lugar
             .map_or(((r.right - r.left) as usize, (r.bottom - r.top) as usize), |l| l.interior);
-        cargador.pedir(vec![foto.clone()], destino, opciones.aspecto.color);
+        cargador.pedir(vec![foto.clone()], destino, opciones.aspecto.color, 0);
     }
 
     let con_gpu = opciones.foto.is_some() && opciones.necesita_compositor();
@@ -428,10 +434,16 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             con_app(|a| a.mover(pasos, false))
         }
         WM_LBUTTONDOWN => {
-            if con_app(|a| a.arrastrable()) == Some(true) {
+            let completa = a_pantalla_completa(hwnd);
+            let fuera = con_app(|a| !a.en_bienvenida() && !a.cae_en_la_foto(en_foto));
+            if completa && fuera == Some(true) {
+                if !hace_menos(MENU_CERRADO.get(), Duration::from_millis(150)) {
+                    ARRASTRE.set(Some(Arrastre::Salida(punto.0, punto.1)));
+                }
+            } else if con_app(|a| a.arrastrable()) == Some(true) {
                 ARRASTRE.set(Some(Arrastre::Foto(punto.0, punto.1)));
                 unsafe { SetCapture(hwnd) };
-            } else if !a_pantalla_completa(hwnd) {
+            } else if !completa {
                 ARRASTRE.set(Some(Arrastre::Ventana(punto.0, punto.1)));
             }
             Some(())
@@ -443,6 +455,15 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     con_app(|a| a.arrastrar(punto.0 - x, punto.1 - y));
                 }
                 Some(Arrastre::Ventana(x, y)) => llevar_ventana(hwnd, (x, y), punto, wp),
+                // Si se mueve ya no es un clic, y desde ahí también se puede correr la foto ampliada.
+                Some(Arrastre::Salida(x, y)) if se_alejo((x, y), punto) => {
+                    let foto = con_app(|a| a.arrastrable()) == Some(true);
+                    ARRASTRE.set(foto.then_some(Arrastre::Foto(punto.0, punto.1)));
+                    if foto {
+                        unsafe { SetCapture(hwnd) };
+                    }
+                }
+                Some(Arrastre::Salida(..)) => {}
                 None => {}
             }
             Some(())
@@ -451,6 +472,9 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             let arrastre = ARRASTRE.take();
             if let Some(Arrastre::Foto(..)) = arrastre {
                 unsafe { _ = ReleaseCapture() };
+            } else if let Some(Arrastre::Salida(..)) = arrastre {
+                SALIDA.set(Some(Instant::now()));
+                alternar_pantalla_completa(hwnd);
             } else if con_app(|a| a.en_bienvenida()) == Some(true) {
                 elegir(hwnd);
             }
@@ -459,6 +483,12 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_CONTEXTMENU => abrir_menu(hwnd, punto),
         WM_CAPTURECHANGED => {
             ARRASTRE.set(None);
+            Some(())
+        }
+        // La ventana recién aparecida puede quedar justo con un botón bajo el cursor.
+        WM_LBUTTONDBLCLK | WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK
+            if hace_menos(SALIDA.get(), Duration::from_millis(600)) =>
+        {
             Some(())
         }
         WM_LBUTTONDBLCLK => con_app(|a| a.alternar_escala(en_foto)),
@@ -518,6 +548,7 @@ fn tecla(hwnd: HWND, vk: VIRTUAL_KEY, repetida: bool) -> Option<()> {
         VK_END => con_app(|a| a.ir_al_extremo(true)),
         VK_ADD | VK_OEM_PLUS => con_app(|a| a.zoom(1.0, None)),
         VK_SUBTRACT | VK_OEM_MINUS => con_app(|a| a.zoom(-1.0, None)),
+        VK_R if !repetida && !ctrl => con_app(App::girar),
         VK_E if !repetida => con_app(App::alternar_efecto),
         VK_0 | VK_NUMPAD0 => con_app(App::ajustar),
         VK_1 | VK_NUMPAD1 => con_app(|a| a.escala_real(None)),
@@ -626,6 +657,16 @@ fn recordar_lugar(hwnd: HWND) {
     }
 }
 
+/// Ya es un arrastre y no un clic con el pulso flojo.
+fn se_alejo(antes: (i32, i32), ahora: (i32, i32)) -> bool {
+    let (dx, dy) = unsafe { (GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG)) };
+    (ahora.0 - antes.0).abs() >= dx || (ahora.1 - antes.1).abs() >= dy
+}
+
+fn hace_menos(desde: Option<Instant>, tiempo: Duration) -> bool {
+    desde.is_some_and(|t| t.elapsed() < tiempo)
+}
+
 /// Cuando el ratón se aleja lo suficiente, Windows sigue como si se tomara la barra de título.
 fn llevar_ventana(hwnd: HWND, antes: (i32, i32), ahora: (i32, i32), botones: WPARAM) {
     const BOTON_IZQUIERDO: usize = 1; // MK_LBUTTON
@@ -633,9 +674,7 @@ fn llevar_ventana(hwnd: HWND, antes: (i32, i32), ahora: (i32, i32), botones: WPA
         if botones.0 & BOTON_IZQUIERDO == 0 {
             return ARRASTRE.set(None); // se soltó fuera de la ventana
         }
-        let lejos = (ahora.0 - antes.0).abs() >= GetSystemMetrics(SM_CXDRAG)
-            || (ahora.1 - antes.1).abs() >= GetSystemMetrics(SM_CYDRAG);
-        if lejos {
+        if se_alejo(antes, ahora) {
             ARRASTRE.set(None);
             let mut p = POINT { x: antes.0, y: antes.1 };
             _ = ClientToScreen(hwnd, &mut p);
@@ -661,8 +700,9 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
     } else if p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom {
         return None; // la barra de título tiene su propio menú
     }
-    let aspecto = con_app(|a| a.aspecto())?;
+    let (aspecto, hay_foto) = con_app(|a| (a.aspecto(), !a.en_bienvenida()))?;
     let estado = menu::Estado {
+        hay_foto,
         completa: a_pantalla_completa(hwnd),
         efecto: preferencias::efecto(),
         aspecto,
@@ -673,6 +713,7 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
     match menu::elegir(hwnd, p, &estado) {
         Some(Accion::AlternarVentana) => alternar_pantalla_completa(hwnd),
         Some(Accion::AbrirOtra) => elegir(hwnd),
+        Some(Accion::Girar) => _ = con_app(App::girar),
         Some(Accion::AlternarEfecto) => _ = con_app(App::alternar_efecto),
         Some(Accion::Transparencia(transparencia)) => {
             _ = cambiar(Aspecto { transparencia, ..aspecto });
@@ -697,7 +738,7 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         }
         Some(Accion::Idioma(i)) => cambiar_idioma(i),
         Some(Accion::Cerrar) => destruir(hwnd),
-        None => {}
+        None => MENU_CERRADO.set(Some(Instant::now())),
     }
     Some(())
 }

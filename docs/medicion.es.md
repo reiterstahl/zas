@@ -17,12 +17,19 @@ Decir «el más rápido» sin números no vale. Por eso Zas trae su propio medid
 
 Las fotos se generan en el momento y siempre son iguales: 24 MP por defecto; con `--completo`, también 12 y 45 MP.
 
+Con 20 corridas o más, la tabla suma el percentil 95 (P95): 19 de cada 20 aperturas tardaron eso o menos.
+
+`--detalle` abre cada visor tres veces más por foto y mide otras dos cosas:
+
+- **Imagen definitiva:** cuándo la foto deja de cambiar en la pantalla. Si un visor empieza con una versión borrosa, es el momento en que llega la nítida.
+- **Memoria máxima:** lo más que llegaron a pedir de memoria propia el visor y los procesos que haya abierto.
+
 ## Uso
 
 Con `zas.exe` y `medidor.exe` en la misma carpeta, cerrá los visores abiertos, ejecutá `medidor.exe` y no toques nada hasta que termine.
 
 ```
-medidor.exe [--corridas 11] [--completo] [--solo Nombre] [--visor "Nombre=C:\ruta\visor.exe"]
+medidor.exe [--corridas 11] [--completo] [--detalle] [--solo Nombre] [--visor "Nombre=C:\ruta\visor.exe"]
 ```
 
 Reconoce solo, si están en su carpeta habitual: IrfanView, JPEGView, ImageGlass, FastStone, XnView MP, Honeyview, nomacs, qView, QuickView y Fotos de Windows. Con `--solo` se miden solo los visores cuyo nombre contenga ese texto. Los portables se agregan con `--visor`.
@@ -31,6 +38,7 @@ Los resultados quedan en `resultados/`:
 
 - `resumen.md`: la tabla comparativa.
 - `medidas.csv`: cada medición.
+- `detalles.csv`: con `--detalle`, las tres aperturas extra de cada visor.
 - `etapas-*.txt`: el desglose interno de Zas. Las marcas van en ms desde que Windows crea el proceso; con `dura_`, lo que tomó cada etapa.
 
 ## Limitaciones

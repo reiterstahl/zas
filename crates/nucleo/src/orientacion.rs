@@ -20,15 +20,22 @@ impl Orientacion {
         if self.acostada() { (alto, ancho) } else { (ancho, alto) }
     }
 
+    /// Suma `cuartos` de vuelta en el sentido de las agujas del reloj.
+    pub fn girar(self, cuartos: u8) -> Self {
+        (0..cuartos % 4).fold(self, |o, _| Self([6, 7, 8, 5, 2, 3, 4, 1][o.0 as usize - 1]))
+    }
+
     /// Lee la orientación del bloque EXIF de un JPEG.
     pub fn de_jpeg(jpeg: &[u8]) -> Self {
         exif_de_jpeg(jpeg).and_then(orientacion_tiff).map_or(Self::NORMAL, Self::nueva)
     }
 
     pub fn aplicar(self, m: Mapa) -> Mapa {
-        if self == Self::NORMAL {
-            return m;
-        }
+        if self == Self::NORMAL { m } else { self.copiar(&m) }
+    }
+
+    /// Como `aplicar`, sin gastar la original.
+    pub fn copiar(self, m: &Mapa) -> Mapa {
         let (w, h) = (m.ancho, m.alto);
         let (ancho, alto) = self.dimensiones(w, h);
         let origen = m.bgrx.as_chunks::<4>().0;
@@ -41,6 +48,7 @@ impl Orientacion {
                 for y in by..(by + B).min(alto) {
                     for x in bx..(bx + B).min(ancho) {
                         let (ox, oy) = match self.0 {
+                            1 => (x, y),
                             2 => (w - 1 - x, y),
                             3 => (w - 1 - x, h - 1 - y),
                             4 => (x, h - 1 - y),
@@ -133,6 +141,23 @@ pub mod pruebas {
         }
         assert_eq!(Orientacion::de_jpeg(b"\xFF\xD8\xFF\xE1\0\0"), Orientacion::NORMAL);
         assert_eq!(Orientacion::nueva(77), Orientacion::NORMAL);
+    }
+
+    #[test]
+    fn girar_equivale_a_dar_un_cuarto_de_vuelta_mas() {
+        let m = || Mapa { ancho: 3, alto: 2, bgrx: (0..24).collect() };
+        let ver = |m: Mapa| (m.ancho, m.alto, m.bgrx);
+        for o in (1..=8).map(Orientacion) {
+            let mut a_mano = o.aplicar(m());
+            for cuartos in 0..=4 {
+                assert_eq!(
+                    ver(o.girar(cuartos).aplicar(m())),
+                    (a_mano.ancho, a_mano.alto, a_mano.bgrx.clone()),
+                    "{o:?} y {cuartos}"
+                );
+                a_mano = Orientacion(6).aplicar(a_mano);
+            }
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ use zas_nucleo::marca::TINTA;
 pub enum Accion {
     AlternarVentana,
     AbrirOtra,
+    Girar,
     AlternarEfecto,
     Transparencia(u8),
     Color([u8; 3]),
@@ -22,6 +23,7 @@ pub enum Accion {
 
 /// Lo que hoy está elegido.
 pub struct Estado {
+    pub hay_foto: bool,
     pub completa: bool,
     pub efecto: bool,
     pub aspecto: Aspecto,
@@ -66,6 +68,9 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     let modo = if e.completa { t.ver_en_ventana } else { t.ver_completa };
     renglon(menu, modo, false, Accion::AlternarVentana)?;
     renglon(menu, t.abrir_otra, false, Accion::AbrirOtra)?;
+    if e.hay_foto {
+        renglon(menu, t.girar, false, Accion::Girar)?;
+    }
     separar()?;
     let s = submenu(t.transparencia)?;
     for (texto, n) in t.transparencias.into_iter().zip(TRANSPARENCIAS) {

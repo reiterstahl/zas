@@ -125,6 +125,31 @@ Exige (($serie | Measure-Object -Minimum).Minimum -ge 114) 'el fondo nunca se pa
 Exige (Cerca (Punto $mx $my) 255 0 0) 'la foto llega a su lugar'; Foto 5-efecto-final
 Cierra
 
+# --- Girar con R y salir con un clic fuera de la foto
+$b = New-Object Drawing.Bitmap 600, 300
+$g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::Blue)
+$g.FillRectangle([Drawing.Brushes]::Red, 0, 0, 300, 300); $g.Dispose()
+New-Item -ItemType Directory -Force C:\fotos\giro | Out-Null; $b.Save('C:\fotos\giro\giro.png'); $b.Dispose()
+# Qué hay a la izquierda, arriba, a la derecha y abajo del centro.
+function Lados { ((-200, 0), (0, -200), (200, 0), (0, 200) | ForEach-Object {
+  $c = Punto ($mx + $_[0]) ($my + $_[1])
+  if (Cerca $c 255 0 0) { 'rojo' } elseif (Cerca $c 0 0 255) { 'azul' } else { 'fondo' } }) -join ' ' }
+function Clic($cx, $cy, $veces = 1) {
+  [void][W]::SetCursorPos($cx, $cy)
+  foreach ($k in 1..$veces) { [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 60 }
+  Start-Sleep -Milliseconds 800 }
+Start-Process $zas -ArgumentList 'C:\fotos\giro\giro.png'; $h = Espera; Start-Sleep -Milliseconds 1800
+$vueltas = 'rojo fondo azul fondo', 'fondo rojo fondo azul', 'azul fondo rojo fondo', 'fondo azul fondo rojo', 'rojo fondo azul fondo'
+foreach ($k in 0..4) { $l = Lados; Exige ($l -eq $vueltas[$k]) "tras $k R: $l"; if ($k -eq 1) { Foto 6-girada }; if ($k -lt 4) { Tecla 0x52 } }
+Clic ($mx - 100) $my; Exige (Completa $h) 'un clic en la foto no sale de la pantalla completa'
+Clic $x $my; Exige (-not (Completa $h)) 'un clic en el fondo pasa a ventana'; Foto 6-salida
+# Doble clic justo donde va a aparecer el botón de cerrar.
+$r = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$r); Tecla 0x46
+Exige (Completa $h) 'F vuelve a pantalla completa'
+Clic ($r.Rr - 25) ($r.T + 15) 2; Foto 6-doble-clic
+Exige ((Ventana) -eq $h -and -not (Completa $h) -and -not [W]::IsZoomed($h)) 'el segundo clic no cierra la ventana'
+if ((Ventana) -eq $h) { Tecla 0x46; Cierra }
+
 # --- Ventana: mover desde la foto, recordar lugar y modo
 $h = Abre; Tecla 0x46
 Exige (-not (Completa $h)) 'F pasa a ventana'
@@ -152,7 +177,7 @@ Pref EfectoApertura 0; Pref AlAbrir 1; $h = Abre; Exige (Completa $h) 'siempre a
 # --- Menú: con el teclado, elige «Ninguna» en la transparencia
 [void][W]::SetCursorPos(200, 200); [W]::mouse_event(8, 0, 0, 0, 0); [W]::mouse_event(16, 0, 0, 0, 0); Start-Sleep -Milliseconds 700
 Foto 10-menu
-Tecla 0x28; Tecla 0x28; Tecla 0x28; Tecla 0x27; Foto 11-submenu; Tecla 0x0D; Start-Sleep -Milliseconds 500
+Tecla 0x28; Tecla 0x28; Tecla 0x28; Tecla 0x28; Tecla 0x27; Foto 11-submenu; Tecla 0x0D; Start-Sleep -Milliseconds 500
 Exige ((Get-ItemProperty HKCU:\Software\Zas).Transparencia -eq 0) 'el menú cambia la transparencia'
 Exige (Cerca (Punto $x $my) 0 0 0) 'y se ve en el momento'; Foto 12-sin-transparencia
 Cierra

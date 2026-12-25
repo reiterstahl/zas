@@ -150,10 +150,15 @@ pub fn interpretar(
         let o = Orientacion::de_jpeg(datos).girar(giro);
         let max = o.dimensiones(destino.0, destino.1);
         let factores = if a_pantalla { Factores::Potencias } else { Factores::Octavos };
-        let icc = icc_de_jpeg(datos);
+        let perfil = icc_de_jpeg(datos).and_then(|icc| Perfil::leer(&icc));
+        // Las partes de una foto que falta girar no son las de la pantalla.
+        let derecha = |paso: Paso| match paso {
+            Paso::Parte(_) if o != Orientacion::NORMAL => permiso(Paso::Seguir),
+            paso => permiso(paso),
+        };
         let (mapa, original) =
-            jpeg::decodificar(datos, max, factores, hilos, icc.as_deref(), permiso)?;
-        (mapa, original, o, icc)
+            jpeg::decodificar(datos, max, factores, hilos, perfil.as_ref(), &derecha)?;
+        (mapa, original, o, None)
     } else {
         animada = puede_moverse(datos);
         let (mapa, original, o, icc) = otros_formatos(datos, fondo, permiso)?;
@@ -169,7 +174,7 @@ pub fn interpretar(
     let max = orientacion.dimensiones(destino.0, destino.1);
     let (w, h) = encajar(mapa.ancho, mapa.alto, max.0, max.1);
     let mut mapa = if (w, h) == (mapa.ancho, mapa.alto) { mapa } else { reducir(&mapa, w, h) };
-    // También después de reducir. Las de cuatro tintas ya pasaron por su perfil.
+    // También después de reducir. Los JPEG ya vienen con todo hecho.
     if let Some(p) = icc.and_then(|icc| Perfil::leer(&icc)).filter(|p| !p.es_de_tintas()) {
         p.aplicar(&mut mapa);
     }
@@ -326,6 +331,64 @@ mod pruebas {
     }
 
     #[test]
+    fn las_partes_adelantadas_arman_la_foto_terminada() {
+        let (w, h) = (1500, 1100);
+        let mut azar = 5u32;
+        let rgb: Vec<u8> = (0..w * h * 3)
+            .map(|i| {
+                azar = azar.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                (i / w / 14) as u8 ^ ((azar >> 16) as u8 & 63)
+            })
+            .collect();
+        let pixels = rgb.as_slice();
+        let format = turbojpeg::PixelFormat::RGB;
+        let imagen = turbojpeg::Image { pixels, width: w, pitch: w * 3, height: h, format };
+        let simple = turbojpeg::compress(imagen, 92, turbojpeg::Subsamp::Sub2x2).unwrap().to_vec();
+        let mut con_perfil = simple.clone();
+        let icc = ColorProfile::new_display_p3().encode().unwrap();
+        let mut segmento = vec![0xFF, 0xE2];
+        segmento.extend((icc.len() as u16 + 16).to_be_bytes());
+        segmento.extend(b"ICC_PROFILE\0\x01\x01");
+        segmento.extend(icc);
+        con_perfil.splice(2..2, segmento);
+
+        let sin_repartir = |j: &[u8], destino| {
+            interpretar(j, destino, FONDO, 0, true, 1, &siempre).unwrap().mapa.bgrx
+        };
+        assert!(sin_repartir(&simple, (900, 700)) != sin_repartir(&con_perfil, (900, 700)));
+        for j in [&simple, &con_perfil] {
+            for destino in [(2000, 2000), (900, 700)] {
+                let armada = std::cell::RefCell::new(Vec::new());
+                let filas = Cell::new(0);
+                let permiso = |paso: Paso| {
+                    if let Paso::Parte(p) = paso {
+                        let mut a = armada.borrow_mut();
+                        a.resize(p.ancho * p.alto * 4, 0);
+                        a[p.y * p.ancho * 4..][..p.pixeles.len()].copy_from_slice(p.pixeles);
+                        filas.set(filas.get() + p.pixeles.len() / p.ancho / 4);
+                    }
+                    true
+                };
+                let f = interpretar(j, destino, FONDO, 0, true, 4, &permiso).unwrap();
+                assert_eq!(filas.get(), f.mapa.alto, "cada fila una sola vez");
+                assert!(armada.into_inner() == f.mapa.bgrx);
+                assert!(f.mapa.bgrx == sin_repartir(j, destino));
+
+                // Girada no hay nada que adelantar, y si deja de hacer falta se corta.
+                let ninguna = |paso: Paso| !matches!(paso, Paso::Parte(_));
+                assert!(interpretar(j, destino, FONDO, 1, true, 4, &ninguna).is_ok());
+                let sigue = Cell::new(true);
+                let cortar = |paso: Paso| {
+                    sigue.set(sigue.get() && !matches!(paso, Paso::Parte(_)));
+                    sigue.get()
+                };
+                let r = interpretar(j, destino, FONDO, 0, true, 4, &cortar);
+                assert_eq!(r.err(), Some(Error::Cancelada));
+            }
+        }
+    }
+
+    #[test]
     fn el_giro_se_suma_al_de_la_camara_y_la_foto_entra_igual() {
         let (rojo, azul) = ([0, 0, 255], [255, 0, 0]);
         let mut acostado = jpeg();
@@ -478,7 +541,7 @@ mod pruebas {
         let pasos = Cell::new(0);
         let hasta = |n: usize| {
             pasos.set(0);
-            let permiso = |_| {
+            let permiso = |_: Paso| {
                 pasos.set(pasos.get() + 1);
                 pasos.get() <= n
             };

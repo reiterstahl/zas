@@ -4,12 +4,25 @@ use crate::Error;
 use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom};
 
 /// Lo que está por hacerse, con los bytes que va a ocupar.
-#[derive(Clone, Copy, Debug)]
-pub enum Paso {
+#[derive(Clone, Copy)]
+pub enum Paso<'a> {
     Leer(usize),
     Decodificar(usize),
     /// Nada nuevo: solo pregunta si conviene seguir.
     Seguir,
+    /// Unas filas de la foto ya están terminadas. También pregunta si conviene seguir.
+    Parte(Parte<'a>),
+}
+
+/// Filas seguidas de una foto que todavía se está abriendo.
+#[derive(Clone, Copy)]
+pub struct Parte<'a> {
+    /// Tamaño que va a tener la foto entera.
+    pub ancho: usize,
+    pub alto: usize,
+    /// Lugar de la primera fila.
+    pub y: usize,
+    pub pixeles: &'a [u8],
 }
 
 /// Puede demorar la respuesta hasta que haya memoria. Con `false` se abandona la foto.

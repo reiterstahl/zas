@@ -2,11 +2,25 @@
 
 use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::*;
-use zas_nucleo::Mapa;
+use zas_nucleo::{Mapa, Parte};
 
-pub fn pintar(hwnd: HWND, (ancho, alto): (usize, usize), mapa: Option<&Mapa>, color: [u8; 3]) {
+pub fn pintar(hwnd: HWND, tamano: (usize, usize), mapa: Option<&Mapa>, color: [u8; 3]) {
+    pintar_barras(hwnd, tamano, mapa.map_or((0, 0), |m| (m.ancho, m.alto)), color);
+    if let Some(m) = mapa {
+        let todo = Parte { ancho: m.ancho, alto: m.alto, y: 0, pixeles: &m.bgrx };
+        pintar_filas(hwnd, tamano, &todo);
+    }
+}
+
+/// Lo que queda alrededor de una foto de tamaño `foto`.
+pub fn pintar_barras(
+    hwnd: HWND,
+    (ancho, alto): (usize, usize),
+    foto: (usize, usize),
+    color: [u8; 3],
+) {
     let (ancho, alto) = (ancho as i32, alto as i32);
-    let (w, h) = mapa.map_or((0, 0), |m| (m.ancho as i32, m.alto as i32));
+    let (w, h) = (foto.0 as i32, foto.1 as i32);
     let (x, y) = ((ancho - w) / 2, (alto - h) / 2);
     unsafe {
         let dc = GetDC(Some(hwnd));
@@ -21,24 +35,30 @@ pub fn pintar(hwnd: HWND, (ancho, alto): (usize, usize), mapa: Option<&Mapa>, co
             FillRect(dc, &barra, pincel);
         }
         _ = DeleteObject(pincel.into());
-        if let Some(m) = mapa {
-            let info = describir(m.ancho, m.alto);
-            let datos = m.bgrx.as_ptr().cast();
-            SetDIBitsToDevice(
-                dc,
-                x,
-                y,
-                w as u32,
-                h as u32,
-                0,
-                0,
-                0,
-                h as u32,
-                datos,
-                &info,
-                DIB_RGB_COLORS,
-            );
-        }
+        ReleaseDC(Some(hwnd), dc);
+    }
+}
+
+/// Algunas filas de la foto, en el lugar que les toca. Sirve desde cualquier hilo.
+pub fn pintar_filas(hwnd: HWND, (ancho, alto): (usize, usize), p: &Parte) {
+    let filas = p.pixeles.len() / (p.ancho * 4);
+    let info = describir(p.ancho, filas);
+    unsafe {
+        let dc = GetDC(Some(hwnd));
+        SetDIBitsToDevice(
+            dc,
+            (ancho as i32 - p.ancho as i32) / 2,
+            (alto as i32 - p.alto as i32) / 2 + p.y as i32,
+            p.ancho as u32,
+            filas as u32,
+            0,
+            0,
+            0,
+            filas as u32,
+            p.pixeles.as_ptr().cast(),
+            &info,
+            DIB_RGB_COLORS,
+        );
         ReleaseDC(Some(hwnd), dc);
     }
 }

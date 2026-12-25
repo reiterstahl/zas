@@ -73,7 +73,14 @@ impl Reductor {
 
     /// Reduce las filas de origen que hay en `pixeles`, la primera de las cuales es `desde`. En
     /// `salida` van las que empiezan en esta franja; las que siguen en otra quedan para `cerrar`.
-    pub fn franja(&self, pixeles: &[u8], desde: usize, salida: &mut [u8], bordes: &Bordes) {
+    /// Devuelve cuántas completó.
+    pub fn franja(
+        &self,
+        pixeles: &[u8],
+        desde: usize,
+        salida: &mut [u8],
+        bordes: &Bordes,
+    ) -> usize {
         let hasta = desde + pixeles.len() / (self.ancho_origen * 4);
         let primera = self.filas_antes_de(desde);
         let ultima = self.filas_antes_de(hasta);
@@ -89,22 +96,30 @@ impl Reductor {
             self.columnas.aplicar(self.fila(pixeles, y - desde), &mut fila);
             bordes.0.lock().unwrap().insert(y, fila);
         }
+        completas - primera
     }
 
     /// Completa las filas de salida que quedaron repartidas entre franjas. `limites`: dónde empieza
-    /// cada una, y al final el alto del origen.
-    pub fn cerrar(&self, limites: impl Iterator<Item = usize>, salida: &mut [u8], bordes: Bordes) {
+    /// cada una, y al final el alto del origen. Devuelve cuáles eran.
+    pub fn cerrar(
+        &self,
+        limites: impl Iterator<Item = usize>,
+        salida: &mut [u8],
+        bordes: Bordes,
+    ) -> Vec<usize> {
         let bordes = bordes.0.into_inner().unwrap();
-        let mut hechas = 0;
+        let mut hechas = Vec::new();
         for l in limites {
             let cruzan = self.filas.partition_point(|t| t.fin() <= l)..self.filas_antes_de(l);
-            for i in cruzan.start.max(hechas)..cruzan.end {
+            let desde = hechas.last().map_or(0, |&i| i + 1);
+            for i in cruzan.start.max(desde)..cruzan.end {
                 let t = &self.filas[i];
                 let filas: Vec<_> = (t.inicio..t.fin()).map(|y| &*bordes[&y]).collect();
                 combinar(&filas, &t.pesos, &mut salida[self.bytes(i..i + 1)]);
-                hechas = i + 1;
+                hechas.push(i);
             }
         }
+        hechas
     }
 
     fn bytes(&self, filas: Range<usize>) -> Range<usize> {

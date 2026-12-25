@@ -1,7 +1,7 @@
 //! Decodifica en segundo plano la foto actual y sus vecinas.
 
 use crate::foto::{abrir_completa, abrir_con};
-use crate::{Error, Foto, Paso, nucleos};
+use crate::{Error, Foto, Parte, Paso, nucleos};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -84,7 +84,11 @@ struct Compartido {
     trabajo: Condvar,
     avisar: Box<dyn Fn() + Send + Sync>,
     presupuesto: usize,
+    /// Recibe las partes de la primera foto. Es de esa sola.
+    adelanto: Mutex<Option<Adelanto>>,
 }
+
+type Adelanto = Box<dyn Fn(Parte) + Send>;
 
 impl Compartido {
     fn estado(&self) -> MutexGuard<'_, Estado> {
@@ -102,7 +106,7 @@ impl Compartido {
         let (bytes, decodifica) = match paso {
             Paso::Leer(n) => (n, false),
             Paso::Decodificar(n) => (n, true),
-            Paso::Seguir => (0, false),
+            Paso::Seguir | Paso::Parte(_) => (0, false),
         };
         let mut e = self.estado();
         loop {
@@ -130,15 +134,29 @@ impl Cargador {
     ///
     /// Arranca con un único hilo, dedicado a la foto actual: las vecinas nunca la hacen esperar.
     pub fn nuevo(avisar: impl Fn() + Send + Sync + 'static) -> Self {
-        Self::con_presupuesto(avisar, PRESUPUESTO)
+        Self::con_presupuesto(avisar, None, PRESUPUESTO)
     }
 
-    fn con_presupuesto(avisar: impl Fn() + Send + Sync + 'static, presupuesto: usize) -> Self {
+    /// `adelanto` recibe las filas de la primera foto a medida que están, antes del aviso de que
+    /// terminó. Puede que solo algunas, o ninguna, y en cualquier orden.
+    pub fn con_adelanto(
+        avisar: impl Fn() + Send + Sync + 'static,
+        adelanto: impl Fn(Parte) + Send + 'static,
+    ) -> Self {
+        Self::con_presupuesto(avisar, Some(Box::new(adelanto)), PRESUPUESTO)
+    }
+
+    fn con_presupuesto(
+        avisar: impl Fn() + Send + Sync + 'static,
+        adelanto: Option<Adelanto>,
+        presupuesto: usize,
+    ) -> Self {
         let c = Self(Arc::new(Compartido {
             estado: Mutex::default(),
             trabajo: Condvar::new(),
             avisar: Box::new(avisar),
             presupuesto,
+            adelanto: Mutex::new(adelanto),
         }));
         c.sumar_hilo(1);
         c
@@ -189,7 +207,7 @@ impl Cargador {
                     && (e.destino.fondo, e.destino.giro) == (d.fondo, d.giro)
                     && e.es_la_actual(&ruta)
             };
-            let permiso = |paso| c.permitir(id, paso, sirve, |_| true);
+            let permiso = |paso: Paso| c.permitir(id, paso, sirve, |_| true);
             let mut r = abrir_completa(&ruta, max_lado, d.fondo, d.giro, &permiso);
             if !permiso(Paso::Seguir) {
                 r = Err(Error::Cancelada);
@@ -234,7 +252,13 @@ fn trabajar(c: &Compartido, cuantas: usize) {
             |e: &Estado| e.deseadas.contains(&ruta) && e.destino(&ruta).giro == destino.giro;
         // Una vecina puede pasar a ser la que se mira mientras espera.
         let urgente = |e: &Estado| e.es_la_actual(&ruta);
-        let permiso = |paso| c.permitir(id, paso, sirve, urgente);
+        let adelanto = c.adelanto.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let permiso = |paso: Paso| {
+            if let (Paso::Parte(p), Some(adelantar)) = (paso, &adelanto) {
+                adelantar(p);
+            }
+            c.permitir(id, paso, sirve, urgente)
+        };
         let r = abrir_con(&ruta, destino.tamano, destino.fondo, destino.giro, hilos, &permiso)
             .map(Arc::new);
         e = c.estado();
@@ -348,7 +372,7 @@ mod pruebas {
 
     #[test]
     fn las_vecinas_esperan_memoria_y_la_actual_no() {
-        let c = Cargador::con_presupuesto(|| (), 100);
+        let c = Cargador::con_presupuesto(|| (), None, 100);
         let (a, b) = (PathBuf::from("a"), PathBuf::from("b"));
         c.0.estado().deseadas = vec![a.clone(), b.clone()];
         let pedir = |id, paso, ruta: &PathBuf| {
@@ -394,7 +418,7 @@ mod pruebas {
     fn con_poca_memoria_se_cargan_todas_igual() {
         let (dir, rutas) = carpeta("poca", 4, 300);
         let (tx, rx) = mpsc::channel();
-        let c = Cargador::con_presupuesto(move || _ = tx.send(()), 1);
+        let c = Cargador::con_presupuesto(move || _ = tx.send(()), None, 1);
         c.adelantar_vecinas();
         for vuelta in 0..20 {
             c.pedir(rutas.clone(), (32 + vuelta, 32 + vuelta), [0; 3], 0);

@@ -1,5 +1,6 @@
 //! La ventana de Windows: crea, traduce mensajes en acciones y ofrece utilidades a `App`.
 
+use crate::adelanto;
 use crate::app::{App, Mensaje, Opciones, encargar_gpu};
 use crate::idioma::{self, Idioma, textos};
 use crate::menu::{self, Accion};
@@ -106,7 +107,8 @@ pub fn ejecutar() {
 
     // La foto empieza a cargar antes de crear la ventana.
     let avisar = buzon.clone();
-    let cargador = Cargador::nuevo(move || avisar.enviar(Mensaje::FotoLista));
+    let cargador =
+        Cargador::con_adelanto(move || avisar.enviar(Mensaje::FotoLista), adelanto::pintar);
     if let Some(foto) = &opciones.foto {
         let r = if completa { pantalla.rcMonitor } else { centrado(&pantalla.rcWork) };
         let destino = lugar
@@ -762,6 +764,27 @@ pub fn mostrar(hwnd: HWND) {
         _ = ShowWindow(hwnd, como);
         _ = SetForegroundWindow(hwnd);
     }
+}
+
+/// La muestra sin que se vea, para pintarla con tiempo. `false`: no se puede, y sigue oculta.
+pub fn mostrar_tapada(hwnd: HWND) -> bool {
+    let puede = tapar(hwnd, true);
+    if puede {
+        mostrar(hwnd);
+    }
+    puede
+}
+
+/// Lo que haya pintado aparece de una vez.
+pub fn destapar(hwnd: HWND) {
+    unsafe { _ = ValidateRect(Some(hwnd), None) };
+    tapar(hwnd, false);
+}
+
+fn tapar(hwnd: HWND, si: bool) -> bool {
+    let si = BOOL::from(si);
+    let largo = size_of::<BOOL>() as u32;
+    unsafe { DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&raw const si).cast(), largo) }.is_ok()
 }
 
 pub fn repintar(hwnd: HWND) {

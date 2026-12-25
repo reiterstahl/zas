@@ -1,5 +1,6 @@
 use crate::color::Perfil;
-use crate::{Error, Mapa, Permiso, encajar, paralelo, reservar};
+use crate::paralelo::{self, Ajuste};
+use crate::{Error, Mapa, Paso, Permiso, encajar, reducir, reservar};
 use turbojpeg::{Colorspace, Decompressor, Image, PixelFormat, ScalingFactor, Subsamp};
 
 /// Tope de píxeles que se aceptan decodificar, para que un archivo malicioso no agote la memoria.
@@ -26,14 +27,15 @@ impl Factores {
     }
 }
 
-/// Decodifica al menor tamaño que todavía cubre `max`, con hasta `hilos` núcleos; si puede, ya la
-/// deja del tamaño justo. Devuelve también el tamaño original. El perfil solo se usa acá si es de cuatro tintas.
+/// La foto con los colores de la pantalla y del tamaño justo para entrar en `max`, con hasta `hilos`
+/// núcleos. Devuelve también el tamaño original. Si se reparte, avisa de cada parte ya lista con
+/// `Paso::Parte`.
 pub fn decodificar(
     jpeg: &[u8],
     max: (usize, usize),
     factores: Factores,
     hilos: usize,
-    icc: Option<&[u8]>,
+    perfil: Option<&Perfil>,
     permiso: Permiso,
 ) -> Result<(Mapa, (usize, usize)), Error> {
     let mut d = Decompressor::new().map_err(|_| Error::Danada)?;
@@ -63,9 +65,17 @@ pub fn decodificar(
     reservar(permiso, ancho * alto * 4 + enteros * por_pixel, original)?;
     let cmyk = matches!(cabecera.colorspace, Colorspace::CMYK | Colorspace::YCCK);
     let ajustada = encajar(ancho, alto, max.0, max.1);
-    let destino = (ajustada != (ancho, alto)).then_some(ajustada);
-    if !cmyk && let Some(mapa) = paralelo::decodificar(jpeg, factor, hilos, destino) {
+    let de_color = perfil.filter(|p| !p.es_de_tintas());
+    let ajuste = Ajuste {
+        destino: (ajustada != (ancho, alto)).then_some(ajustada),
+        perfil: de_color,
+        avisar: Some(&|parte| permiso(Paso::Parte(parte))),
+    };
+    if !cmyk && let Some(mapa) = paralelo::decodificar(jpeg, factor, hilos, &ajuste) {
         return Ok((mapa, original));
+    }
+    if !permiso(Paso::Seguir) {
+        return Err(Error::Cancelada);
     }
     let mut bgrx = vec![0u8; ancho * alto * 4];
     d.decompress(
@@ -81,16 +91,24 @@ pub fn decodificar(
     .map_err(|_| Error::Danada)?;
     if cmyk {
         // Los CMYK de Adobe guardan los valores invertidos: 255 es sin tinta.
-        if let Some(p) = icc.and_then(Perfil::leer).filter(Perfil::es_de_tintas) {
+        if let Some(p) = perfil.filter(|p| p.es_de_tintas()) {
             bgrx.iter_mut().for_each(|b| *b = 255 - *b);
             let mut mapa = Mapa { ancho, alto, bgrx };
             p.aplicar(&mut mapa);
-            return Ok((mapa, original));
+            return Ok((reducir(&mapa, ajustada.0, ajustada.1), original));
         }
         for p in bgrx.as_chunks_mut::<4>().0 {
             let [c, m, y, k] = p.map(u32::from);
             *p = [(y * k / 255) as u8, (m * k / 255) as u8, (c * k / 255) as u8, 255];
         }
     }
-    Ok((Mapa { ancho, alto, bgrx }, original))
+    let mut mapa = Mapa { ancho, alto, bgrx };
+    if ajuste.destino.is_some() {
+        mapa = reducir(&mapa, ajustada.0, ajustada.1);
+    }
+    // Después de reducir, que hay menos píxeles que cambiar.
+    if let Some(p) = de_color {
+        p.aplicar(&mut mapa);
+    }
+    Ok((mapa, original))
 }

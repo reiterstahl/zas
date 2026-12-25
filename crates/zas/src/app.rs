@@ -5,7 +5,7 @@ use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
 use crate::preferencias::{self, Aspecto};
 use crate::tiempos::{anotar, marcar};
 use crate::ventana::{self, Buzon};
-use crate::{apertura, dinamico, gdi};
+use crate::{adelanto, apertura, dinamico, gdi};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -126,6 +126,8 @@ pub struct App {
     rotulo: Option<(String, Instant)>,
     bienvenida: Option<Instant>,
     visible: bool,
+    /// Windows ya la muestra, pero todavía no se ve: se está pintando la foto.
+    tapada: bool,
 }
 
 impl App {
@@ -166,13 +168,20 @@ impl App {
             rotulo: None,
             bienvenida: None,
             visible: false,
+            tapada: false,
         }
     }
 
     pub fn empezar(&mut self) {
         if let Some(foto) = self.opciones.foto.clone() {
+            // Si la foto va por GDI, se pinta a medida que sale. El compositor la necesita entera.
+            self.tapada =
+                !self.opciones.necesita_compositor() && ventana::mostrar_tapada(self.hwnd);
+            marcar("tapada");
+            adelanto::empezar(self.tapada.then_some((self.hwnd, self.tamano)));
             self.abrir(foto);
         } else {
+            adelanto::empezar(None);
             self.mostrar_ventana();
             self.preparar_lo_demas();
         }
@@ -724,6 +733,17 @@ impl App {
 
     fn mostrar_ventana(&mut self) {
         self.visible = true;
+        if std::mem::take(&mut self.tapada) {
+            let mapa = self.mostrada.as_ref().map(|m| &m.foto.mapa);
+            if adelanto::terminar(mapa, self.tamano)
+                && let Some(m) = mapa
+            {
+                gdi::pintar_barras(self.hwnd, self.tamano, (m.ancho, m.alto), self.fondo().0);
+            } else {
+                self.pintar();
+            }
+            return ventana::destapar(self.hwnd);
+        }
         if self.gpu.as_ref().is_some_and(Gpu::es_compuesta) {
             // Aparece ya dibujada y transparente: al revés se vería un instante en negro.
             self.pintar();

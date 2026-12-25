@@ -14,35 +14,42 @@
 //! necesita partir del valor acumulado, así que lleva adelante una fila postiza que suma justo eso y
 //! después se descarta. Ante cualquier duda se devuelve `None` y se decodifica como siempre.
 
-use crate::Mapa;
+use crate::color::Perfil;
 use crate::escalar::{Bordes, Reductor};
-use std::sync::Mutex;
+use crate::{Mapa, Parte};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, mpsc};
 use turbojpeg::{ScalingFactor, raw};
 
 /// Con menos datos que esto, repartir cuesta más de lo que ahorra.
 const MINIMO: usize = 200 * 1024;
 const MAX_COMPONENTES: usize = 3;
 
-/// Con `destino`, además la achica: da lo mismo que `reducir` después, pero en menos tiempo.
+/// Lo que se hace con cada franja apenas se decodifica. Da lo mismo que hacerlo después con la foto
+/// entera, pero en menos tiempo.
+#[derive(Clone, Copy, Default)]
+pub struct Ajuste<'a> {
+    /// Tamaño al que hay que reducirla.
+    pub destino: Option<(usize, usize)>,
+    pub perfil: Option<&'a Perfil>,
+    /// Recibe lo que ya está terminado, en cualquier orden y en el hilo de quien llamó. Con `false`
+    /// se abandona.
+    pub avisar: Option<&'a dyn Fn(Parte) -> bool>,
+}
+
 pub fn decodificar(
     jpeg: &[u8],
     factor: ScalingFactor,
     hilos: usize,
-    destino: Option<(usize, usize)>,
+    ajuste: &Ajuste,
 ) -> Option<Mapa> {
     if hilos < 2 || jpeg.len() < MINIMO {
         return None;
     }
-    repartir(jpeg, factor, hilos, destino)
+    repartir(jpeg, factor, hilos, ajuste)
 }
 
-pub fn repartir(
-    jpeg: &[u8],
-    factor: ScalingFactor,
-    hilos: usize,
-    destino: Option<(usize, usize)>,
-) -> Option<Mapa> {
+pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize, ajuste: &Ajuste) -> Option<Mapa> {
     let c = Cabecera::leer(jpeg)?;
     let cortes = if c.reinicio > 0 {
         Cortes::por_marcas(&c, &jpeg[c.datos..])?
@@ -69,8 +76,8 @@ pub fn repartir(
 
     // Cada hilo achica lo suyo apenas lo decodifica: sigue en su caché y nunca hace falta memoria
     // para la foto entera.
-    let final_ = destino.unwrap_or((ancho, alto));
-    let reductor = destino.map(|d| Reductor::nuevo((ancho, alto), d));
+    let final_ = ajuste.destino.unwrap_or((ancho, alto));
+    let reductor = ajuste.destino.map(|d| Reductor::nuevo((ancho, alto), d));
     let bordes = Bordes::default();
     let pixel = |fila_de_bloques: usize| (fila_de_bloques * por_fila).min(alto);
     let mas_alta = limites.windows(2).map(|l| pixel(l[1]) - pixel(l[0])).max()?;
@@ -80,22 +87,34 @@ pub fn repartir(
     let mut trabajos = Vec::new();
     for l in limites.windows(2) {
         let salen = |l| reductor.as_ref().map_or(pixel(l), |r| r.filas_antes_de(pixel(l)));
-        let (mia, demas) = resto.split_at_mut((salen(l[1]) - salen(l[0])) * final_.0 * 4);
+        let y = salen(l[0]);
+        let (mia, demas) = resto.split_at_mut((salen(l[1]) - y) * final_.0 * 4);
         resto = demas;
-        trabajos.push((l[0], l[1], mia));
+        trabajos.push((l[0], l[1], y, mia));
     }
     let cola = Mutex::new(trabajos.into_iter());
     let fallo = AtomicBool::new(false);
+    let (perfil, avisar) = (ajuste.perfil, ajuste.avisar);
+    let avisar = |y, pixeles: &[u8]| {
+        avisar.is_none_or(|a| a(Parte { ancho: final_.0, alto: final_.1, y, pixeles }))
+    };
     std::thread::scope(|s| {
+        let (terminadas, llegan) = mpsc::channel();
         for _ in 0..hilos.min(limites.len() - 1) {
-            s.spawn(|| {
+            let terminadas = terminadas.clone();
+            let (cola, fallo, reductor, bordes) = (&cola, &fallo, &reductor, &bordes);
+            let (c, cortes) = (&c, &cortes);
+            s.spawn(move || {
                 let d = Turbo::nuevo();
                 let mut propia = Vec::new();
                 while !fallo.load(Ordering::Relaxed) {
-                    let Some((desde, hasta, salida)) = cola.lock().unwrap().next() else { return };
-                    let hecha = cortes.armar(&c, desde, hasta, vecinas).and_then(|f| {
-                        let Some(r) = &reductor else {
-                            return d.decodificar(&f, factor, por_fila, ancho, salida);
+                    let Some((desde, hasta, y, salida)) = cola.lock().unwrap().next() else {
+                        return;
+                    };
+                    let hecha = cortes.armar(c, desde, hasta, vecinas).and_then(|f| {
+                        let Some(r) = reductor else {
+                            d.decodificar(&f, factor, por_fila, ancho, salida)?;
+                            return Some(salida);
                         };
                         if propia.is_empty() {
                             propia = vec![0u8; mas_alta * ancho * 4];
@@ -103,21 +122,41 @@ pub fn repartir(
                         let (desde, hasta) = (pixel(desde), pixel(hasta));
                         let entera = &mut propia[..(hasta - desde) * ancho * 4];
                         d.decodificar(&f, factor, por_fila, ancho, entera)?;
-                        r.franja(entera, desde, salida, &bordes);
-                        Some(())
+                        let completas = r.franja(entera, desde, salida, bordes);
+                        Some(&mut salida[..completas * final_.0 * 4])
                     });
-                    if hecha.is_none() {
-                        fallo.store(true, Ordering::Relaxed);
+                    let Some(hecha) = hecha else {
+                        return fallo.store(true, Ordering::Relaxed);
+                    };
+                    if let Some(p) = perfil {
+                        p.aplicar_filas(hecha, final_.0 * 4);
                     }
+                    _ = terminadas.send((y, &*hecha));
                 }
             });
+        }
+        drop(terminadas);
+        // Este hilo no tiene otra cosa que hacer: entrega lo que va saliendo.
+        for (y, pixeles) in llegan {
+            let sirve = !fallo.load(Ordering::Relaxed) && !pixeles.is_empty();
+            if sirve && !avisar(y, pixeles) {
+                fallo.store(true, Ordering::Relaxed);
+            }
         }
     });
     if fallo.into_inner() {
         return None;
     }
     if let Some(r) = reductor {
-        r.cerrar(limites.iter().map(|&l| pixel(l)), &mut bgrx, bordes);
+        for y in r.cerrar(limites.iter().map(|&l| pixel(l)), &mut bgrx, bordes) {
+            let fila = &mut bgrx[y * final_.0 * 4..][..final_.0 * 4];
+            if let Some(p) = perfil {
+                p.aplicar_filas(fila, final_.0 * 4);
+            }
+            if !avisar(y, fila) {
+                return None;
+            }
+        }
     }
     Some(Mapa { ancho: final_.0, alto: final_.1, bgrx })
 }
@@ -935,12 +974,14 @@ mod pruebas {
                 let j = comprimir(tamano, s, calidad, ajustes);
                 for n in 1..=8 {
                     let f = ScalingFactor::new(n, 8);
-                    let m = repartir(&j, f, 6, None);
+                    let m = repartir(&j, f, 6, &Ajuste::default());
                     let m = m.unwrap_or_else(|| panic!("no repartió {tamano:?} {s} {n}/8"));
                     assert!(Some(&m.bgrx) == de_corrido(&j, f).as_ref(), "{tamano:?} {s} {n}/8");
                     for d in [(m.ancho * 5 / 9, m.alto * 5 / 9), (m.ancho - 1, m.alto - 1), (9, 7)]
                     {
-                        let achicada = repartir(&j, f, 6, Some(d)).unwrap();
+                        let achicada =
+                            repartir(&j, f, 6, &Ajuste { destino: Some(d), ..Default::default() })
+                                .unwrap();
                         assert_eq!((achicada.ancho, achicada.alto), d);
                         let bien = achicada.bgrx == reducir(&m, d.0, d.1).bgrx;
                         assert!(bien, "{tamano:?} {s} {n}/8 a {d:?}");
@@ -961,8 +1002,8 @@ mod pruebas {
                 let j = comprimir((1280, 1001), s, 85, &[marcas]);
                 for n in [2, 4, 7, 8] {
                     let f = ScalingFactor::new(n, 8);
-                    let m =
-                        repartir(&j, f, 5, None).unwrap_or_else(|| panic!("{s} {marcas:?} {n}/8"));
+                    let m = repartir(&j, f, 5, &Ajuste::default())
+                        .unwrap_or_else(|| panic!("{s} {marcas:?} {n}/8"));
                     assert!(Some(m.bgrx) == de_corrido(&j, f), "{s} {marcas:?} {n}/8");
                 }
             }
@@ -991,7 +1032,7 @@ mod pruebas {
                     }
                 }
                 let f = ScalingFactor::new(if i % 2 == 0 { 8 } else { 4 }, 8);
-                if let Some(m) = repartir(&j, f, 4, None) {
+                if let Some(m) = repartir(&j, f, 4, &Ajuste::default()) {
                     repartidos += 1;
                     assert!(Some(m.bgrx) == de_corrido(&j, f), "caso {i}");
                 }
@@ -1004,7 +1045,7 @@ mod pruebas {
     fn no_intenta_con_los_progresivos() {
         let progresivo = (raw::TJPARAM_TJPARAM_PROGRESSIVE, 1);
         let j = comprimir((900, 700), raw::TJSAMP_TJSAMP_420, 85, &[progresivo]);
-        assert!(repartir(&j, ScalingFactor::ONE, 4, None).is_none());
+        assert!(repartir(&j, ScalingFactor::ONE, 4, &Ajuste::default()).is_none());
     }
 
     #[test]

@@ -81,7 +81,8 @@ impl Perfil {
         });
     }
 
-    fn aplicar_filas(&self, tanda: &mut [u8], fila: usize) {
+    /// Lo mismo, sin repartir: `fila` es el largo de cada una en bytes.
+    pub fn aplicar_filas(&self, tanda: &mut [u8], fila: usize) {
         let mut entrada = Vec::with_capacity(fila);
         let mut salida = vec![0u8; fila];
         for f in tanda.chunks_exact_mut(fila) {

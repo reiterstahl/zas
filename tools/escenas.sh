@@ -223,7 +223,7 @@ apertura() {
 marco() { xdotool search --name 'Zas$' getwindowgeometry 2>/dev/null | tr -d '\n' | sed 's/Window [0-9]*//'; }
 
 # Con un programa recién cerrado, Wine apaga su servidor y lo que se abra ahí puede no aparecer.
-reabre() { sleep 4; }
+reabre() { wineserver -w; }
 ventana() {
   preparar_carpeta; local antes despues
   (wine zas.exe 'Z:\tmp\fotos\foto 1.jpg' &)

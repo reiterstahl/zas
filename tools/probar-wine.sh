@@ -12,7 +12,7 @@ en_wine() {
     -v "$PWD/tools:/tools:ro" zas-probar bash -c '
       mkdir -p $HOME; cp /dist/{zas,medidor}.exe /tmp/; cp /dist/Instalar-Zas-*.exe /tmp/instalar.exe; cd /tmp
       (Xvfb :9 -screen 0 1920x1080x24 >/dev/null 2>&1 &); export DISPLAY=:9; sleep 1
-      wineboot -i >/dev/null 2>&1; wine reg add "HKCU\\Software\\Wine\\WineDbg" /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1; . /tools/escenas.sh; '"$orden" >"$salida/$nombre.txt" 2>&1
+      wineboot -i >/dev/null 2>&1; wine reg add "HKCU\\Software\\Wine\\WineDbg" /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1; . /tools/escenas.sh; reabre; '"$orden" >"$salida/$nombre.txt" 2>&1
 }
 # De a tres: cada una levanta su propio Wine y dibuja con el procesador.
 read -ra escenas <<<"${ESCENAS:-galeria zoom bienvenida mediciones apertura instalador ventana formatos vaiven girar salir}"

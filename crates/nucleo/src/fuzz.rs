@@ -27,10 +27,10 @@ pub fn jpeg(datos: &[u8]) -> bool {
     let hilos = 2 + datos.len() / 8 % 5;
     let Some(m) = paralelo::repartir(datos, factor, hilos, &Ajuste::default()) else { return true };
     // Achicada sobre la marcha tiene que dar lo mismo que después.
-    let d = ((m.ancho * 5 / 9).max(1), (m.alto * 4 / 7).max(1));
-    let ajuste = Ajuste { destino: Some(d), ..Default::default() };
+    let menor = ((m.ancho * 5 / 9).max(1), (m.alto * 4 / 7).max(1));
+    let ajuste = Ajuste { destino: Some(menor), ..Default::default() };
     let achicada = paralelo::repartir(datos, factor, hilos, &ajuste).expect("antes se pudo");
-    assert!(achicada.bgrx == reducir(&m, d.0, d.1).bgrx, "achicada no coincide");
+    assert!(achicada.bgrx == reducir(&m, menor.0, menor.1).bgrx, "achicada no coincide");
     d.set_scaling_factor(factor).unwrap();
     let (w, h) = (factor.scale(c.width), factor.scale(c.height));
     assert_eq!((m.ancho, m.alto), (w, h));

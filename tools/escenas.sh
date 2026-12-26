@@ -199,9 +199,21 @@ bienvenida() {
 }
 
 mediciones() {
-  timeout 60 wine medidor.exe --corridas 2; cp -r resultados /salida/
+  timeout 60 wine medidor.exe --corridas 2 --cuadros; cp -r resultados /salida/
   grep -q 'no apareció' /salida/resultados/medidas.csv && echo 'FALLA: el medidor no vio la foto'
   [ "$(grep -c ';ms\|[0-9]$' /salida/resultados/medidas.csv)" = 7 ] || echo 'FALLA: faltan medidas'
+  # El primer punto puede llegar antes. El umbral debe seguir dando la misma medida.
+  awk -F';' '
+    FNR == 1 { next }
+    NR == FNR { ms[$1,$2,$3] = $4; next }
+    {
+      if (!(($1,$2,$3) in ms)) fallo = 1
+      d = $6 - ms[$1,$2,$3]
+      if (d < -0.006 || d > 0.006 || $4 > $6 || $5 < 1 || $7 < 25 || $8 < $6) fallo = 1
+      delete ms[$1,$2,$3]
+    }
+    END { for (i in ms) fallo = 1; exit fallo }
+  ' /salida/resultados/{medidas,cuadros}.csv || echo 'FALLA: no coinciden los cuadros con las medidas'
   cat /salida/resultados/etapas-*.txt; echo LISTO
 }
 

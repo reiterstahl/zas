@@ -13,9 +13,18 @@ const MINIMO: usize = (COLUMNAS * FILAS) as usize / 200;
 /// Lado del recorte con el que se sabe si la imagen todavía cambia.
 const LADO: usize = 64;
 
+#[derive(Clone, Copy)]
 pub struct Cuadro {
-    pub magenta: bool,
+    pub puntos: usize,
+    /// Solo si Desktop Duplication dio la hora de presentación del cuadro.
+    pub acumulados: Option<u32>,
     pub momento: i64,
+}
+
+impl Cuadro {
+    pub fn magenta(self) -> bool {
+        self.puntos >= MINIMO
+    }
 }
 
 pub fn reloj() -> i64 {
@@ -172,7 +181,11 @@ impl Duplicacion {
                 Some(momento) => {
                     let textura: ID3D11Texture2D = recurso.unwrap().cast()?;
                     self.contexto.CopyResource(&self.copia, &textura);
-                    Some(Cuadro { magenta: self.contar()? >= MINIMO, momento })
+                    Some(Cuadro {
+                        puntos: self.contar()?,
+                        acumulados: (info.LastPresentTime != 0).then_some(info.AccumulatedFrames),
+                        momento,
+                    })
                 }
                 None => None,
             };
@@ -268,7 +281,7 @@ impl CopiaGdi {
             let momento = reloj();
             let puntos = std::slice::from_raw_parts(self.puntos, (COLUMNAS * FILAS * 4) as usize);
             let n = puntos.as_chunks::<4>().0.iter().filter(|p| es_magenta(*p)).count();
-            Cuadro { magenta: n >= MINIMO, momento }
+            Cuadro { puntos: n, acumulados: None, momento }
         }
     }
 }

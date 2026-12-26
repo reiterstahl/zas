@@ -164,6 +164,76 @@ mod pruebas {
         }
     }
 
+    /// Qué parte tarda y qué forma de pedir la foto conviene. `ZAS_FOTOS`: archivos, separados por `:`.
+    #[test]
+    #[ignore = "mide, no comprueba"]
+    fn tiempos() {
+        use super::*;
+        use std::time::Instant;
+        let medir = |que: &str, f: &dyn Fn() -> bool| {
+            let mut ms: Vec<f64> = (0..5)
+                .map(|_| {
+                    let t = Instant::now();
+                    assert!(autoreleasepool(|_| f()), "{que}");
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            ms.sort_by(f64::total_cmp);
+            println!("  {que}: {:.0} ms ({:.0} a {:.0})", ms[2], ms[0], ms[4]);
+        };
+        for ruta in std::env::var("ZAS_FOTOS").unwrap().split(':') {
+            let datos = std::fs::read(ruta).unwrap();
+            println!("{ruta}");
+            let fuente =
+                || unsafe { CGImageSource::with_data(&CFData::from_bytes(&datos), None) }.unwrap();
+            let imagen = || unsafe { fuente().image_at_index(0, None) }.unwrap();
+            {
+                let i = imagen();
+                println!(
+                    "  {}x{}, {} bits por componente, {} por píxel, {:?}, {:?}",
+                    CGImage::width(Some(&i)),
+                    CGImage::height(Some(&i)),
+                    CGImage::bits_per_component(Some(&i)),
+                    CGImage::bits_per_pixel(Some(&i)),
+                    CGImage::bitmap_info(Some(&i)),
+                    CGImage::color_space(Some(&i)),
+                );
+            }
+            medir("leer la cabecera", &|| CGImage::width(Some(&imagen())) > 0);
+            medir("decodificar, sin dibujar", &|| {
+                let i = imagen();
+                CGDataProvider::data(CGImage::data_provider(Some(&i)).as_deref()).is_some()
+            });
+            medir("dibujar con sus colores", &|| {
+                let i = imagen();
+                dibujar(&i, &CGImage::color_space(Some(&i)).unwrap(), true).is_some()
+            });
+            medir("dibujar en sRGB", &|| {
+                let e = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB })).unwrap();
+                dibujar(&imagen(), &e, true).is_some()
+            });
+            for lado in [2560, 1024] {
+                medir(&format!("pedirla de {lado}"), &|| {
+                    let (si, max) = (CFBoolean::new(true), CFNumber::new_i32(lado));
+                    let opciones = CFDictionary::<CFString, CFType>::from_slices(
+                        &[
+                            unsafe { kCGImageSourceCreateThumbnailFromImageAlways },
+                            unsafe { kCGImageSourceShouldCacheImmediately },
+                            unsafe { kCGImageSourceThumbnailMaxPixelSize },
+                        ],
+                        &[si.as_ref(), si.as_ref(), max.as_ref()],
+                    );
+                    unsafe { fuente().thumbnail_at_index(0, Some(opciones.as_opaque())) }
+                        .and_then(|i| {
+                            let espacio = CGImage::color_space(Some(&i))?;
+                            dibujar(&i, &espacio, true)
+                        })
+                        .is_some()
+                });
+            }
+        }
+    }
+
     #[test]
     fn un_archivo_cortado_avisa_y_no_cierra_el_programa() {
         let entera = include_bytes!("../../../tools/muestras/girada.heic");

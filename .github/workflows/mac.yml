@@ -29,6 +29,13 @@ jobs:
             target
           key: ${{ matrix.mac }}-probar-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --release -p zas-nucleo -p zas-mac
+      - name: En qué se va el tiempo de un HEIC
+        run: |
+          cargo run --release -q -p medidor -- muestras
+          sips -s format heic muestras/zas-12mp.jpg --out muestras/12.heic
+          echo 'import VideoToolbox; print("HEVC por hardware:", VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))' >/tmp/h.swift
+          swift /tmp/h.swift
+          ZAS_FOTOS="$PWD/muestras/12.heic" cargo test --release -q -p zas-mac -- --ignored --nocapture
   # Con teclado y mouse de verdad: galería, zoom, giro y ventana.
   usar:
     runs-on: macos-26

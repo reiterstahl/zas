@@ -9,9 +9,9 @@
 
 Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto aparezca *ya*.
 
-**[⬇ Descargar Zas 1.1.0 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.1.0/Instalar-Zas-1.1.0.exe)**
+**[⬇ Descargar Zas 1.2.0 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.2.0/Instalar-Zas-1.2.0.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.1.0/Zas-portable-1.1.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.2.0/Zas-portable-1.2.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
@@ -39,9 +39,11 @@ Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Me
 
 | Visor | 12 MP | 24 MP | 45 MP |
 |---|---:|---:|---:|
-| **Zas 1.0.0** | **54** | **64** | **63** |
-| Zas, con fondo traslúcido | 87 | 83 | 84 |
-| Zas, con efecto de apertura | 100 | 101 | 102 |
+| **Zas 1.2.0** | **42** | **42** | **46** |
+| Zas 1.2.0, con efecto de apertura | 97 | 96 | 98 |
+| Zas 1.0.0 | 54 | 64 | 63 |
+| Zas 1.0.0, con fondo traslúcido | 87 | 83 | 84 |
+| Zas 1.0.0, con efecto de apertura | 100 | 101 | 102 |
 | IrfanView 4.73 | 207 | 232 | 319 |
 | Honeyview 5.53 | 218 | 243 | 278 |
 | QuickView 6.59.2.1 | 246 | 248 | 392 |
@@ -58,8 +60,8 @@ Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Me
 | Visor | 12 MP | 24 MP | 45 MP |
 |---|---:|---:|---:|
 | **Zas 1.0.0** | **118** | **147** | **151** |
-| Zas, con fondo traslúcido | 123 | 151 | 155 |
-| Zas, con efecto de apertura | 223 | 212 | 226 |
+| Zas 1.0.0, con fondo traslúcido | 123 | 151 | 155 |
+| Zas 1.0.0, con efecto de apertura | 223 | 212 | 226 |
 | JPEGView 1.3.46 | 194 | 332 | 471 |
 | QuickView 6.59.2.1 | 228 | 370 | 435 |
 | Honeyview 5.53 | 337 | 419 | 582 |
@@ -71,16 +73,33 @@ Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Me
 | FastStone 8.5 | 499 | 743 | 728 |
 | Fotos de Windows 2608.1401.21.0 | 1066 | 1059 | 1058 |
 
-Medido el 25 de diciembre de 2026 en Windows 11. Cada número es la mediana de 20 aperturas de un JPEG que ya estaba en la caché de archivos de Windows; la primera apertura de cada visor no se cuenta. Ninguna de las 1.701 aperturas falló.
+Medido en Windows 11: Zas 1.2.0, el 26 de diciembre de 2026; todo lo demás, el día anterior. Cada número es la mediana de 20 aperturas (14 en Zas 1.2.0) de un JPEG que ya estaba en la caché de archivos de Windows; la primera apertura de cada visor no se cuenta. Ninguna de las 2.601 aperturas falló, contando las de abajo.
 
-Todas las mediciones: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h.csv) · Imagen definitiva y memoria: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x-detalle.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h-detalle.csv) · [Cómo se mide](docs/medicion.es.md)
+### Otros formatos
+
+La misma PC de escritorio, tres versiones de Zas, con las opciones de fábrica:
+
+| Foto | Zas 1.0.0 | Zas 1.1.0 | Zas 1.2.0 |
+|---|---:|---:|---:|
+| JPEG progresivo, 12 MP | 139 | 144 | **58** |
+| JPEG progresivo, 24 MP | 236 | 254 | **84** |
+| JPEG progresivo, 45 MP | 417 | 435 | **130** |
+| PNG, 12 MP | 100 | 97 | **83** |
+| PNG, 24 MP | 162 | 163 | **135** |
+| WebP, 12 MP | 302 | 317 | **147** |
+| WebP, 24 MP | 610 | 611 | **276** |
+
+Los otros visores todavía no se midieron con estos formatos.
+
+Todas las mediciones: Zas 1.2.0 en la PC de escritorio, con las [opciones de fábrica](docs/resultados/2026-12-26-zas-1.2.0-ryzen-9900x.csv) y con el [efecto de apertura](docs/resultados/2026-12-26-zas-1.2.0-ryzen-9900x-efecto.csv) · Todos los visores: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h.csv) · Imagen definitiva y memoria: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x-detalle.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h-detalle.csv) · [Cómo se mide](docs/medicion.es.md)
 
 **Para leerlos con cuidado:**
 
 - Son dos PC y diez visores más. Hay otros visores, y muchas otras computadoras.
+- Zas 1.2.0 no se midió en la misma tanda que los otros visores. Zas 1.0.0 estuvo en las dos, y sus tiempos coincidieron con menos de 5 ms de diferencia. En la laptop, la 1.2.0 todavía no se midió.
 - El efecto de apertura tiene un costo: en la laptop, JPEGView muestra la foto de 12 MP antes que Zas con el efecto activado.
 - Con el efecto de apertura, el tiempo termina cuando la foto ya es lo bastante grande para reconocerla, mientras todavía crece. El efecto termina unos 0,3 segundos después de lanzar Zas en la PC de escritorio y 0,4 en la laptop.
-- Zas no es el que menos memoria usa: llega a entre 190 y 330 MB con estas fotos. Honeyview no pasa de 40 MB.
+- Zas no es el que menos memoria usa: la 1.0.0 llega a entre 190 y 330 MB con estas fotos. Honeyview no pasa de 40 MB.
 - Todos los programas arrancan de cero, también Fotos de Windows, que puede abrir más rápido si Windows ya la tiene en memoria.
 - La PC de escritorio usa MacType y Windhawk, que se cargan dentro de otros programas, Zas incluido, y pueden sumarles algo de tiempo. También tenía abierta una máquina virtual sin actividad.
 - La laptop además tenía instalado ImageGlass 9.5. Fue más lento que el 10.1, así que la tabla muestra el 10.1; los dos están en el archivo.
@@ -113,7 +132,7 @@ Corridas anteriores, en la PC de escritorio: [Zas 0.4.3](docs/resultados/2026-12
 
 ## Estado
 
-**Estable:** versión 1.1.0. Los tiempos de arriba son de la 1.0.0; la 1.1.0 todavía no se midió en esas PC. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
+**Estable:** versión 1.2.0. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
 
 El visor y el instalador siguen el idioma de Windows: español, o inglés para cualquier otro. También se elige desde el menú.
 
@@ -121,11 +140,11 @@ El visor y el instalador siguen el idioma de Windows: español, o inglés para c
 
 Necesita Windows 10 o posterior, de 64 bits.
 
-1. Descargá `Instalar-Zas-1.1.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
+1. Descargá `Instalar-Zas-1.2.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
-El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.1.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
+El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.2.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
 ### HEIC y AVIF
 
@@ -172,7 +191,7 @@ De fábrica viene la combinación más rápida. La transparencia y el efecto de 
 ## Por qué es rápido
 
 1. **Nunca decodifica de más.** Un JPEG se puede decodificar directamente a 1/2, 1/4 o 1/8 de su tamaño: Zas elige el menor que todavía cubre la pantalla.
-2. **Decodifica un mismo JPEG con todos los núcleos.** El formato es una sola tira, sin marcas para saltar. Zas encuentra en paralelo dónde empieza cada franja y las decodifica todas a la vez. El resultado es idéntico, píxel por píxel, al de leerlo en orden.
+2. **Decodifica un mismo JPEG con todos los núcleos.** El formato es una sola tira, sin marcas para saltar. Zas encuentra en paralelo dónde empieza cada franja y las decodifica todas a la vez. El resultado es idéntico, píxel por píxel, al de leerlo en orden. Los JPEG progresivos guardan la foto en unas diez pasadas; Zas las decodifica todas a la vez, cada una unas filas detrás de la que necesita.
 3. **Todo empieza a la vez.** La foto ya se está decodificando mientras se crea la ventana.
 4. **El primer cuadro no espera a la tarjeta gráfica.** Con las opciones de fábrica se pinta con GDI. Con transparencia o con el efecto, empieza con WARP, el motor por software que trae Windows, que está listo mucho antes. La GPU se prepara con la foto ya a la vista y después toma la posta.
 5. **La siguiente ya está lista.** Las vecinas se decodifican en segundo plano, en hilos que nunca demoran a la actual.
@@ -180,16 +199,16 @@ De fábrica viene la combinación más rápida. La transparencia y el efecto de 
 
 ## Cómo lo probamos
 
-De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el visor. Por esto pasó la versión 1.0.0:
+De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el visor. Por esto pasó Zas, hasta la versión 1.2.0:
 
 | Prueba | Qué comprueba | Resultado |
 |---|---|---|
-| Fotos reales | 121 JPEG de cámaras y celulares reales, comparados con [Pillow](https://python-pillow.org), un decodificador independiente: tamaño, orientación y colores | Coinciden las 121 |
+| Fotos reales | 127 JPEG de cámaras y celulares reales, comparados con [Pillow](https://python-pillow.org), un decodificador independiente: tamaño, orientación y colores | Coinciden las 127 |
 | Archivos al azar | Más de 7 millones de archivos dañados o inventados contra los decodificadores | Encontró un PNG dañado que podía cerrar Zas. Corregido, y no volvió a fallar |
 | JPEG en paralelo | Cada franja decodificada en varios núcleos contra la misma foto decodificada de corrido | Idénticas, píxel por píxel |
 | Windows real | Instala, abre, amplía, gira, mueve la ventana y desinstala, como lo haría una persona, en Windows Server. HEIC, AVIF, perfiles de color y animaciones, también en Windows 11 | Pasa |
-| Parpadeo | Mira la pantalla durante 36 aperturas, con cada fondo y efecto, y con una tarjeta gráfica lenta | Sin parpadeos |
-| Velocidad | Decodificar JPEG contra la versión anterior, con fotos de 12, 24 y 45 MP | Igual que la 0.4.4 |
+| Parpadeo | Mira la pantalla durante 48 aperturas, con cada fondo y efecto, y con una tarjeta gráfica lenta | Sin parpadeos |
+| Velocidad | La 1.2.0 contra la versión anterior, desde que se lanza hasta que la foto está en pantalla | Los JPEG progresivos, PNG y WebP son más rápidos. Los JPEG comunes tardan lo mismo que en la 1.1.0 |
 
 La prueba con archivos al azar se repite todas las semanas. Está todo en este repositorio: en [Compilar](#compilar) se explica cómo repetirla.
 

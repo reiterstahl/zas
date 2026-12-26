@@ -12,24 +12,41 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # En otra Mac, para que no le saquen tiempo a la medición ni la hagan esperar.
+  probar:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-probar-${{ hashFiles('Cargo.lock') }}
+      - run: cargo test --release -p zas-nucleo
   medir:
     strategy:
       fail-fast: false
       matrix:
         mac: [macos-26, macos-15]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ matrix.mac }}-medir-${{ hashFiles('Cargo.lock') }}
       - name: La Mac
         run: |
           sw_vers
           sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
           system_profiler SPDisplaysDataType
-          rustup update stable --no-self-update
-          rustup default stable
+          rustc -V
       - run: tools/mac/empaquetar.sh
-      - run: cargo test --release -p zas-nucleo
       - name: Decodificar
         run: |
           cargo run --release -q -p medidor -- muestras

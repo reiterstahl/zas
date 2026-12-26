@@ -41,6 +41,8 @@ mod mac {
             args.next().and_then(|n| n.parse().ok()).ok_or("faltan las corridas")?;
         let salida = PathBuf::from(args.next().ok_or("falta la carpeta de salida")?);
         std::fs::create_dir_all(&salida).map_err(|e| e.to_string())?;
+        // Los visores arrancan en otra carpeta: la ruta de las etapas tiene que ir completa.
+        let salida = std::fs::canonicalize(salida).map_err(|e| e.to_string())?;
         let (mut visores, mut fotos) = (Vec::new(), Vec::new());
         for a in args {
             match a.split_once('=') {

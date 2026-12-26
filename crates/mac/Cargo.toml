@@ -55,8 +55,11 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = [
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
+    "NSAppleEventDescriptor",
+    "NSAppleEventManager",
     "NSArray",
     "NSAttributedString",
+    "NSDate",
     "NSDictionary",
     "NSError",
     "NSEnumerator",
@@ -64,9 +67,11 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSLocale",
     "NSNotification",
     "NSObject",
+    "NSRunLoop",
     "NSString",
     "NSURL",
     "NSUserDefaults",
+    "NSValue",
     "objc2-core-foundation",
 ] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = [

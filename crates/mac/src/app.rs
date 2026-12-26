@@ -158,6 +158,10 @@ impl App {
         }
     }
 
+    pub fn se_ve(&self) -> bool {
+        self.visible
+    }
+
     pub fn en_bienvenida(&self) -> bool {
         self.galeria.is_none()
     }

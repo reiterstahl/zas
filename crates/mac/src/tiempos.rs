@@ -32,6 +32,9 @@ impl Tiempos {
             _ = writeln!(texto, "{etapa} {ms:.1}");
         }
         _ = std::fs::write(archivo, texto);
+        if std::env::args_os().any(|a| a == "-ZasSalir") {
+            std::process::exit(0);
+        }
     }
 }
 

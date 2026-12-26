@@ -63,6 +63,7 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn apretar(&self, e: &NSEvent) {
+            crate::app::diario(format!("mouseDown clics={} activa={:?} bienvenida={:?}", e.clickCount(), self.window().map(|v| v.isKeyWindow()), con_app(|a| a.en_bienvenida())));
             let reciente = self.ivars().salida.get().is_some_and(|t| t.elapsed() < Duration::from_millis(600));
             if reciente {
                 return; // el segundo clic de un doble clic que ya sirvió para salir
@@ -117,6 +118,7 @@ define_class!(
         #[unsafe(method(mouseUp:))]
         fn soltar(&self, _: &NSEvent) {
             let arrastre = self.ivars().arrastre.take();
+            crate::app::diario(format!("mouseUp arrastre={} bienvenida={:?}", arrastre.is_some(), con_app(|a| a.en_bienvenida())));
             if let Some(Arrastre::Salida(_)) = arrastre {
                 self.ivars().salida.set(Some(Instant::now()));
                 ventana::alternar();

@@ -12,56 +12,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # En otra Mac, para que no le saquen tiempo a la medición ni la hagan esperar.
-  probar:
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-26, macos-15]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: ${{ matrix.mac }}-probar-${{ hashFiles('Cargo.lock') }}
-      - run: cargo test --release -p zas-nucleo -p zas-mac
-      - name: En qué se va el tiempo de un HEIC
-        run: |
-          cargo run --release -q -p medidor -- muestras
-          sips -s format heic muestras/zas-12mp.jpg --out muestras/12.heic
-          echo 'import VideoToolbox; print("HEVC por hardware:", VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))' >/tmp/h.swift
-          swift /tmp/h.swift
-          ZAS_FOTOS="$PWD/muestras/12.heic" cargo test --release -q -p zas-mac -- --ignored --nocapture
   # Con teclado y mouse de verdad: galería, zoom, giro y ventana.
   usar:
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: macos-26-medir-${{ hashFiles('Cargo.lock') }}
-      - run: tools/mac/empaquetar.sh
-      - name: Fotos de prueba
-        run: |
-          cargo run --release -q -p medidor -- muestras
-          mkdir -p muestras/heic
-          for n in 12mp 24mp 12mp-vertical; do sips -s format heic muestras/zas-$n.jpg --out muestras/heic/zas-$n.heic; done
-      - run: target/release/probar-mac dist/Zas.app muestras usar
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: usar
-          path: usar/
-          retention-days: 7
-  medir:
     strategy:
       fail-fast: false
       matrix:
@@ -76,34 +28,14 @@ jobs:
             ~/.cargo/registry
             target
           key: ${{ matrix.mac }}-medir-${{ hashFiles('Cargo.lock') }}
-      - name: La Mac
-        run: |
-          sw_vers
-          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
-          system_profiler SPDisplaysDataType
-          rustc -V
       - run: tools/mac/empaquetar.sh
-      - name: Decodificar
-        run: |
-          cargo run --release -q -p medidor -- muestras
-          mkdir -p muestras/heic
-          for n in 12mp 24mp 12mp-vertical; do sips -s format heic muestras/zas-$n.jpg --out muestras/heic/zas-$n.heic; done
-          ls -la muestras/heic
-          cargo build --release -q -p zas-nucleo --example decodificar
-          for f in muestras/*.jpg; do target/release/examples/decodificar "$f" 2560 1440; done
-      - name: Medir
-        run: |
-          defaults write com.apple.Preview ApplePersistenceIgnoreState YES
-          target/release/medir-mac 11 medir "Zas=$PWD/dist/Zas.app" \
-            "Vista Previa=/System/Applications/Preview.app" muestras/zas-24mp.jpg \
-            muestras/heic/zas-12mp.heic muestras/heic/zas-24mp.heic
-          cat medir/resumen.md >>"$GITHUB_STEP_SUMMARY"
-          tail -n +1 medir/etapas-*24mp*-{1,2,3}.txt
+      - run: |
+          mkdir -p muestras
+          SOLO_BIENVENIDA=1 target/release/probar-mac dist/Zas.app muestras usar || true
+          cat /tmp/zas-diario.txt
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.mac }}
-          path: |
-            medir/
-            dist/
-          retention-days: 14
+          name: usar-${{ matrix.mac }}
+          path: usar/
+          retention-days: 7

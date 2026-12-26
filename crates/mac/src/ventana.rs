@@ -175,7 +175,9 @@ pub fn elegir(hilo: MainThreadMarker) {
     panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&tipos)));
     // A pantalla completa, la ventana taparía el diálogo.
     ventana.ceder(false);
+    crate::app::diario("runModal empieza".into());
     let elegido = panel.runModal() == NSModalResponseOK;
+    crate::app::diario("runModal termina".into());
     ventana.ceder(true);
     ventana.makeKeyAndOrderFront(None);
     if let Some(ruta) = panel.URL().filter(|_| elegido).and_then(|u| u.path()) {

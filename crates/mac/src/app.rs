@@ -551,3 +551,13 @@ fn girado(m: &Mapa, giro: u8) -> Option<Imagen> {
     let mapa = Orientacion::NORMAL.girar(giro).copiar(m, nucleos());
     imagen::crear(Arc::new(mapa), |m| m)
 }
+
+pub fn diario(que: String) {
+    use std::io::Write;
+    let ahora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+    if let Ok(mut f) =
+        std::fs::File::options().create(true).append(true).open("/tmp/zas-diario.txt")
+    {
+        _ = writeln!(f, "{:.3} {que}", ahora.as_secs_f64());
+    }
+}

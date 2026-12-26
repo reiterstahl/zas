@@ -89,6 +89,38 @@ mod mac {
             let (de_3_2, de_4_3, vertical) =
                 (ajustada(6000.0, 4000.0), ajustada(4000.0, 3000.0), ajustada(3000.0, 4000.0));
             let centro = (ancho / 2.0, alto / 2.0);
+            if std::env::var_os("SOLO_BIENVENIDA").is_some() {
+                for vez in 1..=2 {
+                    self.lanzar(None)?;
+                    std::thread::sleep(Duration::from_millis(2500));
+                    self.capturar("bienvenida");
+                    for (que, accion) in [("clic", 0), ("otro clic", 0), ("Enter", 1), ("cmd O", 2)]
+                    {
+                        let antes = self.pantalla.fila()?;
+                        match accion {
+                            0 => self.clic(centro),
+                            1 => self.tecla(36),
+                            _ => {
+                                for abajo in [true, false] {
+                                    let e = CGEvent::new_keyboard_event(None, 31, abajo);
+                                    CGEvent::set_flags(e.as_deref(), CGEventFlags::MaskCommand);
+                                    mandar(e);
+                                }
+                            }
+                        }
+                        std::thread::sleep(Duration::from_secs(5));
+                        let cambio = self.pantalla.fila()? != antes;
+                        self.anotar(&format!("vuelta {vez}, {que}"), cambio, "");
+                        if cambio {
+                            break;
+                        }
+                    }
+                    self.investigar();
+                    _ = Command::new("pkill").args(["-x", "Zas"]).status();
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+                return Ok(());
+            }
 
             self.abrir("zas-12mp.jpg")?;
             self.ver("abre a pantalla completa", de_4_3)?;
@@ -275,6 +307,10 @@ mod mac {
         }
 
         fn mouse(&self, tipo: CGEventType, p: (f64, f64), clics: i64) {
+            if tipo != CGEventType::MouseMoved {
+                let ahora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+                println!("  {:.3} mando {tipo:?} en {p:?}", ahora.unwrap().as_secs_f64());
+            }
             let punto = CGPoint { x: p.0, y: p.1 };
             let e = CGEvent::new_mouse_event(None, tipo, punto, CGMouseButton::Left);
             CGEvent::set_integer_value_field(

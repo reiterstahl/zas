@@ -24,6 +24,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock, mpsc};
 use turbojpeg::{ScalingFactor, raw};
 
+mod progresivo;
+use progresivo::{Avance, Pasadas};
+
 /// Con menos datos que esto, repartir cuesta más de lo que ahorra.
 const MINIMO: usize = 200 * 1024;
 const MAX_COMPONENTES: usize = 3;
@@ -53,13 +56,7 @@ pub fn decodificar(
 }
 
 pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize, ajuste: &Ajuste) -> Option<Mapa> {
-    let c = Cabecera::leer(jpeg)?;
-    let crudos = &jpeg[c.datos..];
-    let cortes = if c.reinicio > 0 {
-        Cortes::Marcas(Marcas::buscar(&c, crudos)?)
-    } else {
-        Cortes::Recorrido(Recorrido::nuevo(crudos, hilos))
-    };
+    let (c, cortes) = Cortes::buscar(jpeg, hilos)?;
 
     let octavos = factor.scale(8);
     let (ancho, alto) = (factor.scale(c.ancho), factor.scale(c.alto));
@@ -99,6 +96,7 @@ pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize, ajuste: &Ajust
     let pendiente = Mutex::new(Pendiente {
         trozo: 0,
         empalme: Empalme::nuevo(&c),
+        avances: if let Cortes::Pasadas(p) = &cortes { p.avances() } else { Vec::new() },
         franjas: franjas.into_iter().peekable(),
     });
     let novedad = Condvar::new();
@@ -147,6 +145,14 @@ pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize, ajuste: &Ajust
                             if bien.is_none() {
                                 return abandonar();
                             }
+                            novedad.notify_all();
+                            continue;
+                        }
+                        Tarea::Pasada(p, i, trozo) => {
+                            if p.avanzar(c, i, trozo).is_none() {
+                                return abandonar();
+                            }
+                            p.terminado(&mut pendiente.lock().unwrap().avances, i);
                             novedad.notify_all();
                             continue;
                         }
@@ -207,11 +213,15 @@ struct Pendiente<'s> {
     /// El próximo trozo que hay que recorrer.
     trozo: usize,
     empalme: Empalme,
+    /// Por dónde va cada pasada de un progresivo.
+    avances: Vec<Avance>,
     franjas: std::iter::Peekable<std::vec::IntoIter<Destino<'s>>>,
 }
 
 enum Tarea<'c, 's> {
     Recorrer(&'c Recorrido<'c>, usize),
+    /// Una pasada de un progresivo, durante un trozo.
+    Pasada(&'c Pasadas, usize, usize),
     Franja(Lugar, Destino<'s>),
 }
 
@@ -237,10 +247,19 @@ impl<'s> Pendiente<'s> {
             self.trozo += 1;
             return Siguiente::Tarea(Tarea::Recorrer(r, self.trozo - 1));
         }
+        if let Cortes::Pasadas(p) = cortes
+            && let Some((i, trozo)) = p.proxima(&mut self.avances)
+        {
+            return Siguiente::Tarea(Tarea::Pasada(p, i, trozo));
+        }
         let Some(&(desde, hasta, ..)) = self.franjas.peek() else { return Siguiente::Nada };
         let lugar = match cortes {
             Cortes::Marcas(m) => Some(m.ubicar(c, desde, hasta, vecinas)),
             Cortes::Recorrido(_) => self.empalme.ubicar(c, desde, hasta, vecinas),
+            Cortes::Pasadas(p) => {
+                let l = Lugar::nuevo(c, desde, hasta, vecinas, 1);
+                p.completas(&self.avances, l.hasta).then_some(l)
+            }
         };
         match lugar {
             Some(l) => Siguiente::Tarea(Tarea::Franja(l, self.franjas.next().unwrap())),
@@ -388,7 +407,7 @@ impl Cabecera {
                     p += segmento.len();
                     continue;
                 }
-                // Progresivos, aritméticos y otras rarezas.
+                // Progresivos (van aparte), aritméticos y otras rarezas.
                 _ => return None,
             }
             minima.extend_from_slice(segmento);
@@ -732,6 +751,8 @@ enum Cortes<'a> {
     Recorrido(Recorrido<'a>),
     /// En las marcas de reinicio que coinciden con un comienzo de fila.
     Marcas(Marcas<'a>),
+    /// En cualquier fila, cuando la completaron todas las pasadas de un progresivo.
+    Pasadas(Pasadas),
 }
 
 /// Lo que ocupa una franja, con las filas vecinas que haga falta decodificar.
@@ -758,11 +779,25 @@ impl Lugar {
     }
 }
 
-impl Cortes<'_> {
+impl<'a> Cortes<'a> {
+    fn buscar(jpeg: &'a [u8], hilos: usize) -> Option<(Cabecera, Self)> {
+        let Some(c) = Cabecera::leer(jpeg) else {
+            let (c, p) = progresivo::leer(jpeg)?;
+            return Some((c, Self::Pasadas(p)));
+        };
+        let crudos = &jpeg[c.datos..];
+        let cortes = if c.reinicio > 0 {
+            Self::Marcas(Marcas::buscar(&c, crudos)?)
+        } else {
+            Self::Recorrido(Recorrido::nuevo(crudos, hilos))
+        };
+        Some((c, cortes))
+    }
+
     /// Filas de bloques entre un corte posible y el siguiente.
     fn paso(&self, c: &Cabecera) -> usize {
         match self {
-            Self::Recorrido(_) => 1,
+            Self::Recorrido(_) | Self::Pasadas(_) => 1,
             Self::Marcas(m) => m.paso(c),
         }
     }
@@ -771,6 +806,7 @@ impl Cortes<'_> {
         match self {
             Self::Recorrido(r) => r.armar(c, lugar),
             Self::Marcas(m) => m.armar(c, lugar),
+            Self::Pasadas(p) => p.armar(c, lugar),
         }
     }
 }
@@ -1201,11 +1237,14 @@ mod pruebas {
     #[test]
     fn da_exactamente_lo_mismo_que_de_corrido() {
         let optimizar = (raw::TJPARAM_TJPARAM_OPTIMIZE, 1);
+        let progresivo = (raw::TJPARAM_TJPARAM_PROGRESSIVE, 1);
         for s in SUBMUESTREOS {
             for (tamano, calidad, ajustes) in [
                 ((1203, 901), 90, &[][..]),
                 ((1200, 896), 60, &[optimizar][..]),
                 ((777, 1301), 98, &[optimizar][..]),
+                ((1203, 901), 90, &[progresivo][..]),
+                ((777, 1301), 98, &[progresivo][..]),
             ] {
                 let j = comprimir(tamano, s, calidad, ajustes);
                 for n in 1..=8 {
@@ -1255,7 +1294,8 @@ mod pruebas {
         };
         let marcas = (raw::TJPARAM_TJPARAM_RESTARTROWS, 1);
         let mut repartidos = 0;
-        for ajustes in [&[][..], &[marcas][..]] {
+        let progresivo = (raw::TJPARAM_TJPARAM_PROGRESSIVE, 1);
+        for ajustes in [&[][..], &[marcas][..], &[progresivo][..]] {
             let bueno = comprimir((640, 480), raw::TJSAMP_TJSAMP_420, 80, ajustes);
             for i in 0..400 {
                 let mut j = bueno.clone();
@@ -1278,10 +1318,16 @@ mod pruebas {
     }
 
     #[test]
-    fn no_intenta_con_los_progresivos() {
+    fn un_progresivo_incompleto_no_se_reparte() {
         let progresivo = (raw::TJPARAM_TJPARAM_PROGRESSIVE, 1);
         let j = comprimir((900, 700), raw::TJSAMP_TJSAMP_420, 85, &[progresivo]);
-        assert!(repartir(&j, ScalingFactor::ONE, 4, &Ajuste::default()).is_none());
+        assert!(repartir(&j, ScalingFactor::ONE, 4, &Ajuste::default()).is_some());
+        let ultima = j.windows(2).rposition(|m| m == [0xFF, 0xDA]).unwrap();
+        // Sin la última pasada, sigue siendo un archivo válido.
+        let corto = [&j[..ultima], &[0xFF, 0xD9]].concat();
+        assert!(de_corrido(&corto, ScalingFactor::ONE).is_some());
+        assert!(repartir(&corto, ScalingFactor::ONE, 4, &Ajuste::default()).is_none());
+        assert!(repartir(&j[..j.len() - 2], ScalingFactor::ONE, 4, &Ajuste::default()).is_none());
     }
 
     #[test]

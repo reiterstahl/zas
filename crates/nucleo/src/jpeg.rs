@@ -62,7 +62,8 @@ pub fn decodificar(
         return Err(Error::MuyGrande(original.0, original.1));
     }
     let por_pixel = if cabecera.subsamp == Subsamp::Sub2x2 { 3 } else { 6 };
-    reservar(permiso, ancho * alto * 4 + enteros * por_pixel, original)?;
+    // Las marcas de cada bloque suman un dieciseisavo.
+    reservar(permiso, ancho * alto * 4 + enteros * por_pixel * 17 / 16, original)?;
     let cmyk = matches!(cabecera.colorspace, Colorspace::CMYK | Colorspace::YCCK);
     let ajustada = encajar(ancho, alto, max.0, max.1);
     let de_color = perfil.filter(|p| !p.es_de_tintas());

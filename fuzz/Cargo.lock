@@ -402,6 +402,7 @@ dependencies = [
  "libwebp-sys",
  "memchr",
  "moxcms",
+ "png",
  "turbojpeg",
 ]
 

@@ -46,38 +46,22 @@ jobs:
         run: |
           target/release/medir-mac 15 medir "Zas=$PWD/dist/Zas.app" "Zas antes=$PWD/antes/Zas.app" muestras/zas-24mp.jpg
           cat medir/resumen.md >>"$GITHUB_STEP_SUMMARY"
-      - name: Variantes, sin mirar la pantalla
+      - name: Etapas, sin mirar la pantalla
         run: |
-          mkdir -p medir/variantes
-          for n in $(seq 0 25); do
-            for k in 0 1 2 3; do
-              v=$(((n + k) % 4))
-              open -n -a "$PWD/dist/Zas.app" muestras/zas-24mp.jpg --args \
-                -ZasTiempos "$PWD/medir/variantes/etapas-v$v-zas-24mp-$n.txt" -ZasVariante $v -ZasSalir 1
-              for i in $(seq 40); do pgrep -x Zas >/dev/null || break; sleep 0.05; done
-              for i in $(seq 60); do [ -s "medir/variantes/etapas-v$v-zas-24mp-$n.txt" ] && break; sleep 0.05; done
-              pkill -x Zas || true
-              sleep 0.25
-            done
+          mkdir -p medir/etapas
+          medir() { # nombre aplicacion corrida
+            local f="$PWD/medir/etapas/etapas-$1-zas-24mp-$3.txt"
+            open -n -a "$2" muestras/zas-24mp.jpg --args -ZasTiempos "$f" -ZasSalir 1
+            for i in $(seq 60); do [ -s "$f" ] && break; sleep 0.05; done
+            sleep 0.1; pkill -x Zas || true; sleep 0.25
+          }
+          for n in $(seq 0 30); do
+            if ((n % 2)); then medir nueva "$PWD/dist/Zas.app" $n; medir antes "$PWD/antes/Zas.app" $n
+            else medir antes "$PWD/antes/Zas.app" $n; medir nueva "$PWD/dist/Zas.app" $n; fi
           done
-          ls medir/variantes | wc -l
-      - name: Capturas de cada variante
-        run: |
-          for v in 0 1 2 3; do
-            open -n -a "$PWD/dist/Zas.app" muestras/zas-24mp.jpg --args -ZasVariante $v
-            sleep 1.5; screencapture -x "medir/v$v.png"; pkill -x Zas || true; sleep 0.5
-          done
-      - name: Perfil del arranque
-        run: |
-          for i in 1 2; do
-            sudo sample Zas 2 1 -wait -mayDie -f "medir/perfil-$i.txt" >/dev/null 2>&1 &
-            sleep 2
-            open -a "$PWD/dist/Zas.app" muestras/zas-24mp.jpg
-            wait || true
-            pkill -x Zas || true
-            sleep 1
-          done
-          sudo chmod -R a+r medir; ls -la medir
+      # Con teclado y mouse de verdad: galería, zoom, giro y ventana.
+      - name: Usar
+        run: target/release/probar-mac dist/Zas.app muestras medir/usar
       - if: always()
         uses: actions/upload-artifact@v4
         with:

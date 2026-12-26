@@ -39,6 +39,11 @@ pub fn instalar(app: App) {
     APP.with(|a| *a.borrow_mut() = Some(app));
 }
 
+/// Puede empezar a trabajar antes de que exista `App`.
+pub fn cargador() -> Cargador {
+    Cargador::nuevo(|| enviar(Mensaje::FotoLista))
+}
+
 /// Lo que los otros hilos le cuentan a la ventana.
 enum Mensaje {
     FotoLista,
@@ -114,13 +119,18 @@ pub struct App {
 }
 
 impl App {
-    pub fn nueva(ventana: Retained<Ventana>, capas: Capas, tiempos: Tiempos) -> Self {
+    pub fn nueva(
+        ventana: Retained<Ventana>,
+        capas: Capas,
+        cargador: Cargador,
+        tiempos: Tiempos,
+    ) -> Self {
         let (tamano, densidad) = ventana.medidas();
         Self {
             ventana,
             capas,
             tiempos,
-            cargador: Cargador::nuevo(|| enviar(Mensaje::FotoLista)),
+            cargador,
             galeria: None,
             movimiento_pendiente: 0,
             carpeta_leida: false,
@@ -158,8 +168,9 @@ impl App {
         }
     }
 
-    pub fn se_ve(&self) -> bool {
-        self.visible
+    /// Hay una foto pedida y todavía no se ve la ventana.
+    pub fn falta_mostrar(&self) -> bool {
+        !self.visible && !self.en_bienvenida()
     }
 
     pub fn en_bienvenida(&self) -> bool {

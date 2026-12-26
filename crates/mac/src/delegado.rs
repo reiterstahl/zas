@@ -3,16 +3,20 @@
 use crate::app::{self, App, con_app};
 use crate::capas::Capas;
 use crate::lienzo::Lienzo;
+use crate::menu;
 use crate::tiempos::Tiempos;
-use crate::ventana::Ventana;
-use crate::{menu, preferencias};
+use crate::ventana::{Inicial, Ventana};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_foundation::*;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
+use zas_nucleo::marca::TINTA;
+
+/// Cuánto se demora el resto del arranque para mostrar antes la foto.
+const PACIENCIA_INICIAL: Duration = Duration::from_millis(400);
 
 pub fn ejecutar() {
     let mut tiempos = Tiempos::nuevos();
@@ -23,47 +27,17 @@ pub fn ejecutar() {
     let delegado = Delegado::alloc(hilo).set_ivars(Cell::new(Some(tiempos)));
     let delegado: Retained<Delegado> = unsafe { msg_send![super(delegado), init] };
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegado)));
-    let variante = variante();
-    if variante >= 1 {
-        sin_menus_de_texto();
-    }
-    if variante >= 2 {
-        delegado.escuchar();
+    // El mensaje con la foto ya suele estar esperando. AppKit lo leería recién al final de su
+    // arranque, después de cargar menús y servicios que para verla no hacen falta.
+    delegado.escuchar();
+    atender(&app);
+    let limite = Instant::now() + PACIENCIA_INICIAL;
+    while con_app(|a| a.falta_mostrar()) == Some(true) && Instant::now() < limite {
+        let un_rato = NSDate::dateWithTimeIntervalSinceNow(0.1);
+        NSRunLoop::currentRunLoop().runMode_beforeDate(unsafe { NSDefaultRunLoopMode }, &un_rato);
         atender(&app);
-        delegado.preparar();
-        atender(&app);
-    }
-    if variante >= 3 {
-        // La foto se muestra antes de que AppKit termine de arrancar.
-        let limite = Instant::now() + Duration::from_millis(400);
-        while con_app(|a| !a.se_ve()) == Some(true) && Instant::now() < limite {
-            let un_rato = NSDate::dateWithTimeIntervalSinceNow(0.1);
-            NSRunLoop::currentRunLoop()
-                .runMode_beforeDate(unsafe { NSDefaultRunLoopMode }, &un_rato);
-            atender(&app);
-        }
     }
     app.run();
-}
-
-/// Para comparar arranques: `-ZasVariante n`.
-fn variante() -> u8 {
-    let mut args = std::env::args().skip_while(|a| a != "-ZasVariante");
-    args.nth(1).and_then(|n| n.parse().ok()).unwrap_or(0)
-}
-
-/// AppKit carga las Herramientas de escritura y el dictado para sumarlos a un menú que Zas no tiene.
-fn sin_menus_de_texto() {
-    let si = NSNumber::new_bool(true);
-    let si: &AnyObject = si.as_ref();
-    let claves = [
-        ns_string!("NSDisabledDictationMenuItem"),
-        ns_string!("NSDisabledCharacterPaletteMenuItem"),
-    ];
-    unsafe {
-        NSUserDefaults::standardUserDefaults()
-            .registerDefaults(&NSDictionary::from_slices(&claves, &[si, si]));
-    }
 }
 
 /// Atiende lo que ya haya llegado, sin esperar.
@@ -90,7 +64,7 @@ define_class!(
     unsafe impl NSApplicationDelegate for Delegado {
         #[unsafe(method(applicationWillFinishLaunching:))]
         fn por_arrancar(&self, _: &NSNotification) {
-            self.preparar();
+            self.preparar(None);
         }
 
         /// La primera vez llega antes de que termine el arranque: es la foto del doble clic.
@@ -110,9 +84,8 @@ define_class!(
             let url = lista.and_then(|l| {
                 l.descriptorAtIndex(1).and_then(|d| d.fileURLValue()).or(l.fileURLValue())
             });
-            self.preparar();
-            con_app(|a| a.marcar("mensaje"));
             if let Some(ruta) = url.and_then(|u| u.path()) {
+                self.preparar(Some(&ruta));
                 abrir(NSApplication::sharedApplication(self.mtm()).as_ref(), &ruta);
             }
         }
@@ -163,17 +136,22 @@ define_class!(
 );
 
 impl Delegado {
-    /// Crea la ventana, todavía sin mostrarla.
-    fn preparar(&self) {
-        let Some(tiempos) = self.ivars().take() else { return };
+    /// Crea la ventana, todavía sin mostrarla. `foto` se empieza a abrir enseguida, mientras se crea la ventana.
+    fn preparar(&self, foto: Option<&NSString>) {
+        let Some(mut tiempos) = self.ivars().take() else { return };
         let hilo = self.mtm();
+        let inicial = Inicial::elegir(hilo);
+        let cargador = app::cargador();
+        if let Some(foto) = foto {
+            tiempos.marcar("mensaje");
+            cargador.pedir(vec![foto.to_string().into()], inicial.interior, TINTA, 0);
+        }
         NSApplication::sharedApplication(hilo)
             .setActivationPolicy(NSApplicationActivationPolicy::Regular);
-        let densidad = NSScreen::mainScreen(hilo).map_or(1.0, |p| p.backingScaleFactor());
-        let capas = Capas::nuevas(densidad);
+        let capas = Capas::nuevas(inicial.densidad);
         let lienzo = Lienzo::nuevo(hilo, &capas.raiz);
-        let ventana = Ventana::nueva(hilo, preferencias::abrir_en_ventana(), &lienzo);
-        app::instalar(App::nueva(ventana, capas, tiempos));
+        let ventana = Ventana::nueva(hilo, &inicial, &lienzo);
+        app::instalar(App::nueva(ventana, capas, cargador, tiempos));
         con_app(|a| a.marcar("ventana"));
     }
 

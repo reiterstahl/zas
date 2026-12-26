@@ -49,14 +49,36 @@ define_class!(
     }
 );
 
-impl Ventana {
-    pub fn nueva(hilo: MainThreadMarker, en_ventana: bool, lienzo: &Lienzo) -> Retained<Self> {
+/// Cómo va a aparecer la ventana. Se sabe antes de crearla, y alcanza para pedir la foto.
+pub struct Inicial {
+    estilo: NSWindowStyleMask,
+    marco: NSRect,
+    /// Lugar para la foto, en píxeles.
+    pub interior: (usize, usize),
+    pub densidad: f64,
+}
+
+impl Inicial {
+    pub fn elegir(hilo: MainThreadMarker) -> Self {
         let pantalla = NSScreen::mainScreen(hilo).expect("no hay ninguna pantalla");
-        let (estilo, marco) = if en_ventana {
+        let (estilo, marco) = if preferencias::abrir_en_ventana() {
             (con_barra(), lugar_en(hilo, &pantalla))
         } else {
             (COMPLETA, pantalla.frame())
         };
+        let densidad = pantalla.backingScaleFactor();
+        let interior = NSWindow::contentRectForFrameRect_styleMask(marco, estilo, hilo).size;
+        Self { estilo, marco, interior: en_pixeles(interior, densidad), densidad }
+    }
+}
+
+fn en_pixeles(t: NSSize, densidad: f64) -> (usize, usize) {
+    ((t.width * densidad).round() as usize, (t.height * densidad).round() as usize)
+}
+
+impl Ventana {
+    pub fn nueva(hilo: MainThreadMarker, inicial: &Inicial, lienzo: &Lienzo) -> Retained<Self> {
+        let Inicial { estilo, marco, .. } = *inicial;
         let este = Self::alloc(hilo).set_ivars(Estado::default());
         let v: Retained<Self> = unsafe {
             msg_send![
@@ -76,7 +98,7 @@ impl Ventana {
         v.setMinSize(MINIMO);
         v.setContentView(Some(lienzo));
         v.setFrame_display(marco, false);
-        v.setLevel(if en_ventana { NSNormalWindowLevel } else { ENCIMA });
+        v.setLevel(if estilo == COMPLETA { ENCIMA } else { NSNormalWindowLevel });
         v.makeFirstResponder(Some(lienzo));
         v
     }
@@ -93,7 +115,7 @@ impl Ventana {
     pub fn medidas(&self) -> ((usize, usize), f64) {
         let k = self.backingScaleFactor();
         let t = self.contentView().map_or(NSSize::ZERO, |v| v.frame().size);
-        (((t.width * k).round() as usize, (t.height * k).round() as usize), k)
+        (en_pixeles(t, k), k)
     }
 
     /// Al pasar a otra aplicación no puede quedarse tapándola.

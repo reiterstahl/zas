@@ -146,6 +146,8 @@ mod mac {
 
             self.abrir("zas-24mp.jpg")?;
             self.ver_menos("la próxima abre en ventana", de_3_2 * 0.8)?;
+            self.abrir("zas-12mp.jpg")?;
+            self.ver_menos("otra foto con Zas ya abierto", de_4_3 * 0.8)?;
             self.tecla(ESC);
             self.cerrada("Esc: se cierra")?;
 

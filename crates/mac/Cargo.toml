@@ -71,7 +71,6 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSString",
     "NSURL",
     "NSUserDefaults",
-    "NSValue",
     "objc2-core-foundation",
 ] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = [

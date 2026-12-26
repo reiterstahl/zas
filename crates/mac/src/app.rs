@@ -1,151 +1,538 @@
-use crate::imagen;
+//! Estado del visor: qué foto se ve, cómo, y qué falta cargar.
+//!
+//! Vive en el hilo principal. Las ventanas y los menús atienden mensajes por su cuenta y pueden
+//! volver a entrar acá, así que se manejan siempre desde afuera, con `App` libre.
+
+use crate::capas::{Altura, Capas, Cuadro};
+use crate::idioma::{no_se_pudo_abrir, nombre, porcentaje, textos};
+use crate::imagen::{self, Imagen};
 use crate::tiempos::Tiempos;
+use crate::ventana::Ventana;
+use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::*;
-use objc2_core_graphics::*;
-use objc2_foundation::*;
-use objc2_quartz_core::*;
-use std::cell::{OnceCell, RefCell};
+use objc2_foundation::NSString;
+use objc2_quartz_core::CATransaction;
+use std::cell::RefCell;
 use std::path::PathBuf;
-use zas_nucleo::{abrir, marca, nucleos};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use zas_nucleo::marca::TINTA;
+use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos};
 
-/// Por encima de la barra de menú y del Dock.
-const NIVEL: NSWindowLevel = 25;
-const ESC: u16 = 53;
+/// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
+const PACIENCIA: Duration = Duration::from_millis(150);
+const DURACION_ROTULO: Duration = Duration::from_millis(1400);
+const PASO_ZOOM: f64 = 1.25;
+/// Lo más grande que la gráfica de cualquier Mac con Metal toma de una vez.
+const MAX_LADO: usize = 16384;
 
-pub fn ejecutar() {
-    let mut tiempos = Tiempos::nuevos();
-    tiempos.marcar("inicio");
-    let hilo = MainThreadMarker::new().expect("main corre en el hilo principal");
-    let app = NSApplication::sharedApplication(hilo);
-    tiempos.marcar("app");
-    let delegado = Delegado::nuevo(hilo, tiempos);
-    app.setDelegate(Some(ProtocolObject::from_ref(&*delegado)));
-    app.run();
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
-struct Estado {
-    tiempos: RefCell<Tiempos>,
-    ventana: OnceCell<(Retained<Ventana>, Retained<CALayer>)>,
+/// `None` si todavía no hay `App`, o si se llegó acá desde adentro de ella.
+pub fn con_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|a| a.try_borrow_mut().ok()?.as_mut().map(f))
 }
 
-define_class!(
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[ivars = Estado]
-    struct Delegado;
+pub fn instalar(app: App) {
+    APP.with(|a| *a.borrow_mut() = Some(app));
+}
 
-    unsafe impl NSObjectProtocol for Delegado {}
+/// Lo que los otros hilos le cuentan a la ventana.
+enum Mensaje {
+    FotoLista,
+    Carpeta(Galeria),
+    /// El número es el del pedido.
+    Completa(u64, Result<Foto, zas_nucleo::Error>),
+    /// La animación tiene un cuadro para mostrar.
+    Cuadro,
+}
 
-    unsafe impl NSApplicationDelegate for Delegado {
-        #[unsafe(method(applicationWillFinishLaunching:))]
-        fn por_arrancar(&self, _: &NSNotification) {
-            let hilo = self.mtm();
-            NSApplication::sharedApplication(hilo)
-                .setActivationPolicy(NSApplicationActivationPolicy::Regular);
-            _ = self.ivars().ventana.set(crear_ventana(hilo));
-            self.ivars().tiempos.borrow_mut().marcar("ventana");
+fn enviar(m: Mensaje) {
+    DispatchQueue::main().exec_async(move || {
+        con_app(|a| a.recibir(m));
+    });
+}
+
+fn despertar_en(dentro_de: Duration) {
+    if let Ok(cuando) = DispatchTime::try_from(dentro_de) {
+        _ = DispatchQueue::main().after(cuando, || {
+            con_app(App::vencio);
+        });
+    }
+}
+
+struct Mostrada {
+    ruta: PathBuf,
+    /// Cuartos de vuelta que tiene `foto`.
+    giro: u8,
+    foto: Arc<Foto>,
+    imagen: Imagen,
+    completa: Completa,
+}
+
+/// La versión a escala real solo se carga cuando se hace zoom.
+enum Completa {
+    No,
+    /// Desde cuándo, y con qué número: la respuesta a un pedido anterior ya no sirve.
+    Pedida(Instant, u64),
+    Lista(Imagen),
+    Fallida,
+}
+
+pub struct App {
+    pub ventana: Retained<Ventana>,
+    capas: Capas,
+    tiempos: Tiempos,
+    cargador: Cargador,
+    galeria: Option<Galeria>,
+    /// Movimiento pedido antes de terminar de leer la carpeta.
+    movimiento_pendiente: isize,
+    carpeta_leida: bool,
+    /// Sentido en el que se viene avanzando: 1 o -1.
+    hacia: isize,
+    mostrada: Option<Mostrada>,
+    animacion: Option<(PathBuf, Animacion)>,
+    /// El último cuadro que se mostró, sin girar.
+    cuadro: Option<Mapa>,
+    /// Cuartos de vuelta que se le dieron a la foto actual. Las demás se ven como vienen.
+    giro: u8,
+    error: Option<String>,
+    esperando: Option<Instant>,
+    /// Cuántas veces se pidió una versión a escala real.
+    pedidos: u64,
+    vista: Vista,
+    /// En píxeles.
+    tamano: (usize, usize),
+    densidad: f64,
+    /// Texto y momento en que se va.
+    rotulo: Option<(String, Instant)>,
+    visible: bool,
+    /// Ya se encargó todo lo que podía esperar a la primera foto.
+    preparado: bool,
+}
+
+impl App {
+    pub fn nueva(ventana: Retained<Ventana>, capas: Capas, tiempos: Tiempos) -> Self {
+        let (tamano, densidad) = ventana.medidas();
+        Self {
+            ventana,
+            capas,
+            tiempos,
+            cargador: Cargador::nuevo(|| enviar(Mensaje::FotoLista)),
+            galeria: None,
+            movimiento_pendiente: 0,
+            carpeta_leida: false,
+            hacia: 1,
+            mostrada: None,
+            animacion: None,
+            cuadro: None,
+            giro: 0,
+            error: None,
+            esperando: None,
+            pedidos: 0,
+            vista: Vista::nueva(tamano, (1, 1)),
+            tamano,
+            densidad,
+            rotulo: None,
+            visible: false,
+            preparado: false,
         }
+    }
 
-        /// Llega antes de que termine el arranque: es la foto del doble clic.
-        #[unsafe(method(application:openURLs:))]
-        fn abrir_fotos(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
-            if let Some(ruta) = urls.firstObject().and_then(|u| u.path()) {
-                self.mostrar(ruta.to_string().into());
+    pub fn marcar(&mut self, etapa: &'static str) {
+        self.tiempos.marcar(etapa);
+    }
+
+    pub fn abrir(&mut self, ruta: PathBuf) {
+        self.movimiento_pendiente = 0;
+        self.carpeta_leida = false;
+        self.hacia = 1;
+        self.giro = 0;
+        self.galeria = Some(Galeria::de_una(ruta));
+        self.pedir();
+        // Con la ventana ya abierta no hay primer cuadro que cuidar.
+        if self.visible {
+            self.leer_carpeta();
+        }
+    }
+
+    pub fn en_bienvenida(&self) -> bool {
+        self.galeria.is_none()
+    }
+
+    // --- Carga ---------------------------------------------------------------------------------
+
+    fn pedir(&mut self) {
+        if self.galeria.is_none() {
+            return;
+        }
+        self.encargar();
+        self.esperando = Some(Instant::now());
+        self.error = None;
+        self.revisar();
+        if self.esperando.is_some() {
+            despertar_en(PACIENCIA);
+        }
+    }
+
+    /// Le dice al cargador qué fotos hacen falta, y cómo.
+    fn encargar(&self) {
+        if let Some(g) = &self.galeria {
+            self.cargador.pedir(g.cercanas(self.hacia), self.tamano, TINTA, self.giro);
+        }
+    }
+
+    /// Muestra la foto actual si ya terminó de cargar.
+    fn revisar(&mut self) {
+        let Some(g) = &self.galeria else { return };
+        let ruta = g.actual().to_path_buf();
+        let Some(resultado) = self.cargador.obtener(&ruta) else { return };
+        let imagen = resultado.map_err(|e| no_se_pudo_abrir(&ruta, &e)).and_then(|foto| {
+            let misma = self.mostrada.as_ref().filter(|m| Arc::ptr_eq(&m.foto, &foto));
+            let imagen = match misma {
+                Some(m) => Some(m.imagen.clone()),
+                None => imagen::crear(foto.clone(), |f| &f.mapa),
+            };
+            let danada = || no_se_pudo_abrir(&ruta, &zas_nucleo::Error::Danada);
+            Ok((foto, imagen.ok_or_else(danada)?))
+        });
+        match imagen {
+            Ok((foto, imagen)) => {
+                let misma =
+                    self.mostrada.as_ref().is_some_and(|m| m.ruta == ruta && m.giro == self.giro);
+                if !misma {
+                    self.vista = Vista::nueva(self.tamano, foto.original);
+                }
+                // Si solo cambió el tamaño de la ventana, la versión completa sigue sirviendo.
+                let completa = match self.mostrada.take() {
+                    Some(m) if misma => m.completa,
+                    _ => Completa::No,
+                };
+                self.ventana.setTitle(&NSString::from_str(&nombre(&ruta)));
+                self.mostrada = Some(Mostrada { ruta, giro: self.giro, foto, imagen, completa });
+                self.error = None;
             }
-        }
-
-        #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
-        fn cerrar_con_la_ventana(&self, _: &NSApplication) -> bool {
-            true
-        }
-    }
-);
-
-impl Delegado {
-    fn nuevo(hilo: MainThreadMarker, tiempos: Tiempos) -> Retained<Self> {
-        let estado = Estado { tiempos: RefCell::new(tiempos), ventana: OnceCell::new() };
-        let este = Self::alloc(hilo).set_ivars(estado);
-        unsafe { msg_send![super(este), init] }
-    }
-
-    fn mostrar(&self, ruta: PathBuf) {
-        let mut tiempos = self.ivars().tiempos.borrow_mut();
-        tiempos.marcar("pedido");
-        let Some((ventana, capa)) = self.ivars().ventana.get() else { return };
-        let modo = CGDisplayCopyDisplayMode(CGMainDisplayID());
-        let pantalla = (
-            CGDisplayMode::pixel_width(modo.as_deref()),
-            CGDisplayMode::pixel_height(modo.as_deref()),
-        );
-        // Todavía no hay nada que atender: se puede esperar la foto acá mismo.
-        let foto = match abrir(&ruta, pantalla, marca::TINTA, nucleos()) {
-            Ok(f) => f,
             Err(e) => {
-                eprintln!("{}: {e:?}", ruta.display());
-                return;
+                self.ventana.setTitle(&NSString::from_str(&nombre(&ruta)));
+                self.error = Some(e);
+                self.mostrada = None;
             }
+        }
+        self.esperando = None;
+        self.animar();
+        // Pudo cancelarse mientras se miraba otra.
+        self.completar();
+        self.presentar();
+    }
+
+    fn recibir(&mut self, m: Mensaje) {
+        match m {
+            Mensaje::FotoLista if self.esperando.is_some() => self.revisar(),
+            Mensaje::FotoLista => {}
+            Mensaje::Carpeta(g) => {
+                // Pudo abrirse otra foto mientras se leía la carpeta.
+                if self.galeria.as_ref().is_some_and(|a| a.actual() == g.actual()) {
+                    self.galeria = Some(g);
+                    self.carpeta_leida = true;
+                    match std::mem::take(&mut self.movimiento_pendiente) {
+                        0 => self.encargar(),
+                        pasos => self.mover(pasos, false),
+                    }
+                }
+            }
+            Mensaje::Completa(pedido, r) => {
+                let Some(m) = &mut self.mostrada else { return };
+                if !matches!(m.completa, Completa::Pedida(_, p) if p == pedido) {
+                    return;
+                }
+                m.completa = match r {
+                    Err(zas_nucleo::Error::Cancelada) => Completa::No,
+                    r => r
+                        .ok()
+                        .and_then(|f| imagen::crear(Arc::new(f), |f| &f.mapa))
+                        .map_or(Completa::Fallida, Completa::Lista),
+                };
+                self.completar();
+                self.pintar();
+            }
+            Mensaje::Cuadro => self.avanzar(),
+        }
+    }
+
+    fn leer_carpeta(&self) {
+        let Some(g) = &self.galeria else { return };
+        let ruta = g.actual().to_path_buf();
+        std::thread::spawn(move || enviar(Mensaje::Carpeta(Galeria::de_carpeta(&ruta))));
+    }
+
+    /// Pide la versión a escala real, si se está mirando ampliada y todavía falta.
+    fn completar(&mut self) {
+        if self.vista.esta_ajustada() {
+            return;
+        }
+        let Some(m) = &mut self.mostrada else { return };
+        // Puede seguir a la vista la anterior, mientras carga otra.
+        if self.galeria.as_ref().is_none_or(|g| g.actual() != m.ruta) || m.giro != self.giro {
+            return;
+        }
+        let entera = (m.foto.mapa.ancho, m.foto.mapa.alto) == m.foto.original;
+        // Los cuadros de una animación ya vienen a escala real.
+        if entera || m.foto.animada || !matches!(m.completa, Completa::No) {
+            return;
+        }
+        self.pedidos += 1;
+        let pedido = self.pedidos;
+        m.completa = Completa::Pedida(Instant::now(), pedido);
+        self.cargador
+            .completa(m.ruta.clone(), MAX_LADO, move |r| enviar(Mensaje::Completa(pedido, r)));
+        despertar_en(PACIENCIA);
+    }
+
+    /// Arranca o suelta la animación, según la foto que se ve.
+    fn animar(&mut self) {
+        let ruta = self.mostrada.as_ref().filter(|m| m.foto.animada).map(|m| &m.ruta);
+        if self.animacion.as_ref().map(|a| &a.0) == ruta {
+            return;
+        }
+        self.cuadro = None;
+        self.animacion = ruta
+            .cloned()
+            .map(|ruta| (ruta.clone(), Animacion::nueva(ruta, TINTA, || enviar(Mensaje::Cuadro))));
+    }
+
+    fn avanzar(&mut self) {
+        let (Some((ruta, a)), Some(m)) = (&self.animacion, &mut self.mostrada) else { return };
+        // El aviso pudo ser de una animación anterior, que ya no está.
+        if m.ruta == *ruta
+            && let Some(cuadro) = a.tomar()
+            && let Some(i) = girado(&cuadro, m.giro)
+        {
+            m.completa = Completa::Lista(i);
+            self.cuadro = Some(cuadro);
+            self.pintar();
+        }
+    }
+
+    // --- Acciones ------------------------------------------------------------------------------
+
+    /// `repetida`: la tecla sigue apretada. En ese caso no se saltea ninguna foto.
+    pub fn mover(&mut self, pasos: isize, repetida: bool) {
+        if repetida && self.esperando.is_some() {
+            return;
+        }
+        if !self.carpeta_leida {
+            self.movimiento_pendiente = pasos;
+            return;
+        }
+        self.hacia = pasos.signum();
+        let movio = self.galeria.as_mut().is_some_and(|g| g.mover(pasos));
+        self.tras_mover(movio);
+    }
+
+    pub fn ir_al_extremo(&mut self, final_: bool) {
+        self.hacia = if final_ { -1 } else { 1 };
+        let movio = self.galeria.as_mut().is_some_and(|g| g.ir_al_extremo(final_));
+        self.tras_mover(movio);
+    }
+
+    fn tras_mover(&mut self, movio: bool) {
+        let Some(g) = &self.galeria else { return };
+        let (n, total) = g.posicion();
+        self.rotular(format!("{}  ·  {n} / {total}", nombre(g.actual())));
+        if movio {
+            self.giro = 0;
+            self.pedir();
+        }
+        self.pintar();
+    }
+
+    /// Un cuarto de vuelta en el sentido de las agujas del reloj. Solo para verla: el archivo no cambia.
+    pub fn girar(&mut self) {
+        let Some(g) = &self.galeria else { return };
+        if self.error.is_some() {
+            return;
+        }
+        self.giro = (self.giro + 1) % 4;
+        if let Some(m) = self.mostrada.as_mut().filter(|m| m.ruta == g.actual()) {
+            // Se gira ya mismo lo que está a la vista; la versión a la medida justa llega enseguida.
+            let o = Orientacion::NORMAL.girar((self.giro + 4 - m.giro) % 4);
+            let foto = Arc::new(Foto {
+                mapa: o.copiar(&m.foto.mapa, nucleos()),
+                original: o.dimensiones(m.foto.original.0, m.foto.original.1),
+                ..*m.foto
+            });
+            if let Some(imagen) = imagen::crear(foto.clone(), |f| &f.mapa) {
+                (m.foto, m.imagen, m.giro) = (foto, imagen, self.giro);
+                let cuadro = self.cuadro.as_ref().filter(|_| m.foto.animada);
+                m.completa =
+                    cuadro.and_then(|c| girado(c, m.giro)).map_or(Completa::No, Completa::Lista);
+                self.vista = Vista::nueva(self.tamano, m.foto.original);
+            }
+        }
+        self.pedir();
+        self.pintar();
+    }
+
+    pub fn zoom(&mut self, pasos: f64, punto: Option<(f64, f64)>) {
+        self.escalar(self.vista.escala() * PASO_ZOOM.powf(pasos), punto);
+    }
+
+    pub fn escala_real(&mut self, punto: Option<(f64, f64)>) {
+        self.escalar(1.0, punto);
+    }
+
+    pub fn alternar_escala(&mut self, punto: (f64, f64)) {
+        if self.vista.esta_ajustada() { self.escala_real(Some(punto)) } else { self.ajustar() }
+    }
+
+    pub fn ajustar(&mut self) {
+        self.escalar(0.0, None);
+    }
+
+    fn escalar(&mut self, escala: f64, punto: Option<(f64, f64)>) {
+        if self.mostrada.is_none() {
+            return;
+        }
+        let centro = (self.tamano.0 as f64 / 2.0, self.tamano.1 as f64 / 2.0);
+        self.vista.escalar_en(punto.unwrap_or(centro), escala);
+        self.completar();
+        self.rotular(porcentaje(self.vista.escala()));
+        self.pintar();
+    }
+
+    pub fn cae_en_la_foto(&self, punto: (f64, f64)) -> bool {
+        self.mostrada.is_some() && self.vista.cae_en_la_foto(punto)
+    }
+
+    /// `true` si hay algo que arrastrar.
+    pub fn arrastrable(&self) -> bool {
+        self.mostrada.is_some() && !self.vista.esta_ajustada()
+    }
+
+    pub fn arrastrar(&mut self, dx: f64, dy: f64) {
+        self.vista.arrastrar(dx, dy);
+        self.pintar();
+    }
+
+    fn rotular(&mut self, texto: String) {
+        self.rotulo = Some((texto, Instant::now() + DURACION_ROTULO));
+        despertar_en(DURACION_ROTULO);
+    }
+
+    /// Ajusta todo al tamaño actual de la ventana. Con `recargar`, pide la foto a la medida.
+    pub fn cambiar_tamano(&mut self, recargar: bool) {
+        let (tamano, densidad) = self.ventana.medidas();
+        if tamano.0 == 0 || tamano.1 == 0 {
+            return;
+        }
+        if (tamano, densidad) != (self.tamano, self.densidad) {
+            (self.tamano, self.densidad) = (tamano, densidad);
+            self.capas.cambiar_densidad(densidad);
+            self.vista.cambiar_ventana(tamano);
+            self.pintar();
+        }
+        if recargar {
+            self.pedir();
+        }
+    }
+
+    /// Pasó el tiempo de algo: de avisar que la foto tarda, o de sacar un texto.
+    fn vencio(&mut self) {
+        if self.rotulo.as_ref().is_some_and(|r| Instant::now() >= r.1) {
+            self.rotulo = None;
+        }
+        if !self.visible && self.esperando.is_some_and(|t| t.elapsed() >= PACIENCIA) {
+            // Con esto ya se puede pasar a otra, si esta tarda demasiado.
+            self.mostrar_ventana();
+            self.leer_carpeta();
+        }
+        self.pintar();
+    }
+
+    // --- Pintura -------------------------------------------------------------------------------
+
+    /// Muestra lo que haya, y la ventana si todavía no se veía.
+    pub fn presentar(&mut self) {
+        let estreno = !self.preparado && (self.mostrada.is_some() || self.en_bienvenida());
+        if estreno {
+            self.marcar("foto");
+        }
+        if self.visible {
+            self.pintar();
+        } else {
+            self.mostrar_ventana();
+        }
+        if !estreno && self.error.is_none() {
+            return;
+        }
+        if estreno {
+            CATransaction::flush();
+            self.marcar("entregada");
+            self.tiempos.guardar();
+        }
+        if !std::mem::replace(&mut self.preparado, true) {
+            if !self.carpeta_leida {
+                self.leer_carpeta();
+            }
+            self.cargador.adelantar_vecinas();
+        }
+    }
+
+    fn mostrar_ventana(&mut self) {
+        self.visible = true;
+        self.pintar();
+        self.ventana.makeKeyAndOrderFront(None);
+    }
+
+    fn pintar(&mut self) {
+        if !self.visible {
+            return;
+        }
+        let mut cargando = self.esperando;
+        let mut cuadro = None;
+        if let Some(m) = &self.mostrada {
+            let (w, h) = (m.foto.mapa.ancho, m.foto.mapa.alto);
+            let original = m.foto.original;
+            let a_medida = (w, h) == encajar(original.0, original.1, self.tamano.0, self.tamano.1);
+            if let Completa::Pedida(desde, _) = m.completa {
+                cargando = cargando.or(Some(desde));
+            }
+            let completa = match &m.completa {
+                Completa::Lista(i) => Some(i),
+                _ => None,
+            };
+            cuadro = Some(if self.vista.esta_ajustada() && a_medida {
+                // Píxel por píxel.
+                let (x, y) = ((self.tamano.0 - w) / 2, (self.tamano.1 - h) / 2);
+                Cuadro {
+                    imagen: completa.filter(|_| m.foto.animada).unwrap_or(&m.imagen),
+                    lugar: (x as f64, y as f64, w as f64, h as f64),
+                }
+            } else {
+                let mut lugar = self.vista.rectangulo();
+                if self.vista.escala() == 1.0 {
+                    (lugar.0, lugar.1) = (lugar.0.round(), lugar.1.round());
+                }
+                Cuadro { imagen: completa.unwrap_or(&m.imagen), lugar }
+            });
+        }
+        let t = textos();
+        let escrito = if self.en_bienvenida() {
+            Some((t.invitacion, Altura::Centro))
+        } else if let Some(e) = &self.error {
+            Some((&**e, Altura::Centro))
+        } else if let Some((r, _)) = &self.rotulo {
+            Some((&**r, Altura::Abajo))
+        } else {
+            cargando.filter(|t| t.elapsed() >= PACIENCIA).map(|_| (t.abriendo, Altura::Abajo))
         };
-        tiempos.marcar("foto");
-        let imagen = imagen::crear(foto.mapa);
-        unsafe { capa.setContents(imagen.as_deref().map(|i| i.as_ref())) };
-        ventana.makeKeyAndOrderFront(None);
-        CATransaction::flush();
-        tiempos.marcar("entregada");
-        #[allow(deprecated)] // La que la reemplaza existe recién desde macOS 14.
-        NSApplication::sharedApplication(self.mtm()).activateIgnoringOtherApps(true);
-        tiempos.guardar();
+        self.capas.pintar((self.tamano, self.densidad), cuadro, escrito);
     }
 }
 
-define_class!(
-    #[unsafe(super(NSWindow))]
-    #[thread_kind = MainThreadOnly]
-    struct Ventana;
-
-    impl Ventana {
-        /// Sin esto, una ventana sin bordes no recibe el teclado.
-        #[unsafe(method(canBecomeKeyWindow))]
-        fn puede_recibir_teclas(&self) -> bool {
-            true
-        }
-
-        #[unsafe(method(keyDown:))]
-        fn tecla(&self, evento: &NSEvent) {
-            if evento.keyCode() == ESC {
-                self.close();
-            }
-        }
-    }
-);
-
-fn crear_ventana(hilo: MainThreadMarker) -> (Retained<Ventana>, Retained<CALayer>) {
-    let pantalla = NSScreen::mainScreen(hilo).expect("no hay ninguna pantalla");
-    let marco = pantalla.frame();
-    let este = Ventana::alloc(hilo).set_ivars(());
-    let ventana: Retained<Ventana> = unsafe {
-        msg_send![
-            super(este),
-            initWithContentRect: marco,
-            styleMask: NSWindowStyleMask::Borderless,
-            backing: NSBackingStoreType::Buffered,
-            defer: false,
-        ]
-    };
-    unsafe { ventana.setReleasedWhenClosed(false) };
-    ventana.setLevel(NIVEL);
-    ventana.setAnimationBehavior(NSWindowAnimationBehavior::None);
-    let [r, g, b] = marca::TINTA.map(|c| c as f64 / 255.0);
-    ventana.setBackgroundColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0)));
-
-    let capa = CALayer::layer();
-    capa.setContentsScale(pantalla.backingScaleFactor());
-    capa.setContentsGravity(unsafe { kCAGravityCenter });
-    let vista = NSView::initWithFrame(NSView::alloc(hilo), marco);
-    vista.setLayer(Some(&capa));
-    vista.setWantsLayer(true);
-    ventana.setContentView(Some(&vista));
-    (ventana, capa)
+fn girado(m: &Mapa, giro: u8) -> Option<Imagen> {
+    let mapa = Orientacion::NORMAL.girar(giro).copiar(m, nucleos());
+    imagen::crear(Arc::new(mapa), |m| m)
 }

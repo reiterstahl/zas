@@ -6,6 +6,10 @@
 //! `medir-mac corridas salida Nombre=/ruta/Visor.app... foto.jpg...`
 
 #[cfg(target_os = "macos")]
+#[path = "../pantalla.rs"]
+mod pantalla;
+
+#[cfg(target_os = "macos")]
 fn main() {
     if let Err(e) = mac::ejecutar() {
         eprintln!("Error: {e}");
@@ -20,9 +24,8 @@ fn main() {
 
 #[cfg(target_os = "macos")]
 mod mac {
+    use crate::pantalla::Pantalla;
     use objc2_app_kit::*;
-    use objc2_core_foundation::*;
-    use objc2_core_graphics::*;
     use objc2_foundation::*;
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
@@ -30,10 +33,9 @@ mod mac {
     use std::time::{Duration, Instant};
 
     const LIMITE: Duration = Duration::from_secs(20);
+    /// Parte del ancho que tiene que ser magenta para dar la foto por visible.
+    const MINIMO: f64 = 0.05;
     const PAUSA: Duration = Duration::from_millis(600);
-    const COLUMNAS: usize = 96;
-    /// Columnas magenta que hacen falta para dar la foto por visible.
-    const MINIMO: usize = 5;
 
     pub fn ejecutar() -> Result<(), String> {
         let mut args = std::env::args().skip(1);
@@ -52,7 +54,11 @@ mod mac {
         }
 
         let pantalla = Pantalla::nueva();
-        let costo = pantalla.costo()?;
+        let inicio = Instant::now();
+        for _ in 0..20 {
+            pantalla.parte()?;
+        }
+        let costo = inicio.elapsed().as_secs_f64() * 1e3 / 20.0;
         println!("Mirar la pantalla tarda {costo:.1} ms.");
         let mut medidas: BTreeMap<(usize, usize), Vec<f64>> = BTreeMap::new();
         let mut csv = String::from("foto;visor;corrida;ms\n");
@@ -108,7 +114,7 @@ mod mac {
         salida: &Path,
     ) -> Result<Option<f64>, String> {
         let limpia = Instant::now();
-        while pantalla.magenta()? {
+        while pantalla.parte()? >= MINIMO {
             if limpia.elapsed() > Duration::from_secs(5) {
                 return Err("la foto anterior sigue en pantalla".into());
             }
@@ -134,7 +140,7 @@ mod mac {
             );
         let mut visto = None;
         while visto.is_none() && inicio.elapsed() < LIMITE {
-            if pantalla.magenta()? {
+            if pantalla.parte()? >= MINIMO {
                 visto = Some(inicio.elapsed().as_secs_f64() * 1e3);
             }
         }
@@ -145,46 +151,5 @@ mod mac {
         }
         _ = Command::new("pkill").arg("-f").arg(format!("{app}/Contents/MacOS/")).status();
         Ok(visto)
-    }
-
-    /// Una franja fina a mitad de altura, de lado a lado.
-    struct Pantalla {
-        id: CGDirectDisplayID,
-        franja: CGRect,
-    }
-
-    impl Pantalla {
-        fn nueva() -> Self {
-            let id = CGMainDisplayID();
-            let todo = CGDisplayBounds(id);
-            let franja = CGRect {
-                origin: CGPoint { x: 0.0, y: (todo.size.height / 2.0).floor() },
-                size: CGSize { width: todo.size.width, height: 2.0 },
-            };
-            Self { id, franja }
-        }
-
-        fn costo(&self) -> Result<f64, String> {
-            let inicio = Instant::now();
-            for _ in 0..20 {
-                self.magenta()?;
-            }
-            Ok(inicio.elapsed().as_secs_f64() * 1e3 / 20.0)
-        }
-
-        #[allow(deprecated)] // ScreenCaptureKit avisa por cuadros; para medir alcanza con mirar.
-        fn magenta(&self) -> Result<bool, String> {
-            let imagen = CGDisplayCreateImageForRect(self.id, self.franja)
-                .ok_or("macOS no deja mirar la pantalla")?;
-            let ancho = CGImage::width(Some(&imagen));
-            let datos = CGDataProvider::data(CGImage::data_provider(Some(&imagen)).as_deref())
-                .ok_or("la captura vino vacía")?;
-            let bytes = unsafe { datos.as_bytes_unchecked() };
-            let puntos = (0..COLUMNAS)
-                .filter_map(|c| bytes.get((c * ancho / COLUMNAS) * 4..)?.first_chunk::<4>())
-                .filter(|p| p[0] > 190 && p[1] < 90 && p[2] > 190)
-                .count();
-            Ok(puntos >= MINIMO)
-        }
     }
 }

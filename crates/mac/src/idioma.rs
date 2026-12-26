@@ -1,0 +1,102 @@
+//! Los textos de la versión para Mac, en el idioma del sistema.
+
+use objc2_foundation::NSLocale;
+use std::path::Path;
+use std::sync::OnceLock;
+use zas_nucleo::Error;
+
+pub struct Textos {
+    pub invitacion: &'static str,
+    pub abriendo: &'static str,
+    pub ver_en_ventana: &'static str,
+    pub ver_completa: &'static str,
+    pub abrir_otra: &'static str,
+    pub girar: &'static str,
+    pub al_abrir: &'static str,
+    pub modos: [&'static str; 3],
+    pub cerrar: &'static str,
+    pub salir: &'static str,
+    pub archivo: &'static str,
+
+    no_se_pudo_abrir: &'static str,
+    no_esta: &'static str,
+    sin_permiso: &'static str,
+    danada: &'static str,
+    muy_grande: &'static str,
+    formato_pendiente: &'static str,
+    por_ciento: &'static str,
+}
+
+static ESPANOL: Textos = Textos {
+    invitacion: "Hacé clic para elegir una imagen",
+    abriendo: "Abriendo…",
+    ver_en_ventana: "Ver en ventana",
+    ver_completa: "Ver a pantalla completa",
+    abrir_otra: "Abrir otra imagen…",
+    girar: "Girar",
+    al_abrir: "Al abrir una foto",
+    modos: ["Como la última vez", "Siempre a pantalla completa", "Siempre en ventana"],
+    cerrar: "Cerrar",
+    salir: "Salir de Zas",
+    archivo: "Archivo",
+    no_se_pudo_abrir: "No se pudo abrir",
+    no_esta: "el archivo ya no está",
+    sin_permiso: "no hay permiso para leer el archivo",
+    danada: "el archivo está dañado o no es una imagen compatible",
+    muy_grande: "la imagen es demasiado grande",
+    formato_pendiente: "Zas todavía no abre este formato en Mac",
+    por_ciento: " %",
+};
+
+static INGLES: Textos = Textos {
+    invitacion: "Click to choose an image",
+    abriendo: "Opening…",
+    ver_en_ventana: "View in a Window",
+    ver_completa: "View Full Screen",
+    abrir_otra: "Open Another Image…",
+    girar: "Rotate",
+    al_abrir: "When Opening a Photo",
+    modos: ["Same as Last Time", "Always Full Screen", "Always in a Window"],
+    cerrar: "Close",
+    salir: "Quit Zas",
+    archivo: "File",
+    no_se_pudo_abrir: "Could not open",
+    no_esta: "the file is no longer there",
+    sin_permiso: "you don't have permission to read the file",
+    danada: "the file is damaged or is not a supported image",
+    muy_grande: "the image is too large",
+    formato_pendiente: "Zas cannot open this format on Mac yet",
+    por_ciento: "%",
+};
+
+pub fn textos() -> &'static Textos {
+    static ELEGIDO: OnceLock<bool> = OnceLock::new();
+    let espanol = ELEGIDO.get_or_init(|| {
+        NSLocale::preferredLanguages()
+            .firstObject()
+            .is_some_and(|i| i.to_string().starts_with("es"))
+    });
+    if *espanol { &ESPANOL } else { &INGLES }
+}
+
+pub fn porcentaje(fraccion: f64) -> String {
+    format!("{:.0}{}", fraccion * 100.0, textos().por_ciento)
+}
+
+pub fn nombre(ruta: &Path) -> String {
+    ruta.file_name().unwrap_or(ruta.as_os_str()).to_string_lossy().into_owned()
+}
+
+pub fn no_se_pudo_abrir(ruta: &Path, e: &Error) -> String {
+    let t = textos();
+    let motivo = match e {
+        Error::NoEsta => t.no_esta.into(),
+        Error::SinPermiso => t.sin_permiso.into(),
+        Error::Danada => t.danada.into(),
+        Error::MuyGrande(w, h) => format!("{} ({w}×{h})", t.muy_grande),
+        Error::FaltaCodec(_) => t.formato_pendiente.into(),
+        Error::Lectura(e) => e.clone(),
+        Error::Cancelada => String::new(),
+    };
+    format!("{} {}: {motivo}", t.no_se_pudo_abrir, nombre(ruta))
+}

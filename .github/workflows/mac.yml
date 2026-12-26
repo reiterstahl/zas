@@ -25,6 +25,27 @@ jobs:
             target
           key: mac-probar-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --release -p zas-nucleo
+  # Con teclado y mouse de verdad: galería, zoom, giro y ventana.
+  usar:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: macos-26-medir-${{ hashFiles('Cargo.lock') }}
+      - run: tools/mac/empaquetar.sh
+      - run: cargo run --release -q -p medidor -- muestras
+      - run: target/release/probar-mac dist/Zas.app muestras usar
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: usar
+          path: usar/
+          retention-days: 7
   medir:
     strategy:
       fail-fast: false

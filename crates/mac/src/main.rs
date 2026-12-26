@@ -1,4 +1,4 @@
-//! Zas para Mac, fase 0: lo mínimo para saber cuánto tarda en aparecer una foto.
+//! Zas para Mac.
 //!
 //! macOS no pasa la foto como argumento: abre el programa y después le manda un mensaje. La
 //! ventana se prepara mientras ese mensaje llega.
@@ -9,13 +9,27 @@
 #[cfg(target_os = "macos")]
 mod app;
 #[cfg(target_os = "macos")]
+mod capas;
+#[cfg(target_os = "macos")]
+mod delegado;
+#[cfg(target_os = "macos")]
+mod idioma;
+#[cfg(target_os = "macos")]
 mod imagen;
 #[cfg(target_os = "macos")]
+mod lienzo;
+#[cfg(target_os = "macos")]
+mod menu;
+#[cfg(target_os = "macos")]
+mod preferencias;
+#[cfg(target_os = "macos")]
 mod tiempos;
+#[cfg(target_os = "macos")]
+mod ventana;
 
 #[cfg(target_os = "macos")]
 fn main() {
-    app::ejecutar();
+    delegado::ejecutar();
 }
 
 #[cfg(not(target_os = "macos"))]

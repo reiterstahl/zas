@@ -1,4 +1,4 @@
-use crate::pantalla::{Vigia, reloj};
+use crate::pantalla::{Cuadro, Vigia, reloj};
 use crate::visores::{self, Visor};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -49,6 +49,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
     let mut corridas = 11;
     let mut todas = false;
     let mut detalle = false;
+    let mut cuadros = None;
     let mut propias = Vec::new();
     let mut args = args.iter();
     while let Some(a) = args.next() {
@@ -59,6 +60,11 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             }
             "--completo" => todas = true,
             "--detalle" => detalle = true,
+            "--cuadros" => {
+                cuadros = Some(String::from(
+                    "foto;visor;corrida;primero_ms;puntos_primero;umbral_ms;puntos_umbral;listo_ms;acumulados_primero;acumulados_umbral;qpc_inicio;qpc_hz\n",
+                ))
+            }
             "--foto" => propias.push(PathBuf::from(valor()?)),
             "--solo" => {
                 let parte = valor()?;
@@ -79,7 +85,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             }
             _ => {
                 return Err(format!(
-                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--detalle] [--foto archivo]... [--solo Nombre] [--visor \"Nombre=C:\\ruta.exe|opciones\"]..."
+                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--detalle] [--cuadros] [--foto archivo]... [--solo Nombre] [--visor \"Nombre=C:\\ruta.exe|opciones\"]..."
                 ));
             }
         }
@@ -120,7 +126,11 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             // Se rota el orden para que nadie salga siempre primero.
             for i in 0..lista.len() {
                 let v = (i + corrida) % lista.len();
-                let ms = medir(&lista[v], foto, &mut vigia)?;
+                let abierta = abrir_y_esperar(&lista[v], foto, &mut vigia)?;
+                if let (Some(csv), Some(a)) = (&mut cuadros, &abierta) {
+                    a.anotar_cuadros(csv, foto, &lista[v], corrida + 1);
+                }
+                let ms = abierta.map(|a| a.ms);
                 let texto = ms.map_or("no apareció".into(), |t| format!("{t:.1} ms"));
                 println!(
                     "{} · {}/{corridas} · {}: {texto}",
@@ -164,6 +174,9 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             m.corrida + 1
         );
     }
+    if let Some(csv) = cuadros {
+        std::fs::write(salida.join("cuadros.csv"), csv).map_err(|e| e.to_string())?;
+    }
     if detalle {
         let mut csv = String::from("foto;visor;primera_ms;definitiva_ms;memoria_mb\n");
         for d in &detalles {
@@ -185,17 +198,39 @@ fn nombre(foto: &Path) -> String {
     foto.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// Milisegundos desde que se pide abrir el visor hasta el primer cuadro con la foto.
-fn medir(visor: &Visor, foto: &Path, vigia: &mut Vigia) -> Result<Option<f64>, String> {
-    Ok(abrir_y_esperar(visor, foto, vigia)?.map(|a| a.ms))
-}
-
 /// Una foto que ya se ve. El visor se cierra al soltarla.
 struct Abierta {
     ms: f64,
     inicio: i64,
     por_ms: f64,
     proceso: Proceso,
+    primero: Cuadro,
+    umbral: Cuadro,
+    listo: i64,
+}
+
+impl Abierta {
+    /// El primer punto puede aparecer varios refrescos antes de alcanzar el umbral.
+    /// La hora de terminar la captura solo sirve para diagnosticar el medidor.
+    fn anotar_cuadros(&self, csv: &mut String, foto: &Path, visor: &Visor, corrida: usize) {
+        let ms = |t: i64| (t - self.inicio) as f64 / self.por_ms;
+        let acumulados = |c: Cuadro| c.acumulados.map(|n| n.to_string()).unwrap_or_default();
+        _ = writeln!(
+            csv,
+            "{};{};{corrida};{:.3};{};{:.3};{};{:.3};{};{};{};{:.0}",
+            nombre(foto),
+            visor.nombre,
+            ms(self.primero.momento),
+            self.primero.puntos,
+            self.ms,
+            self.umbral.puntos,
+            ms(self.listo),
+            acumulados(self.primero),
+            acumulados(self.umbral),
+            self.inicio,
+            self.por_ms * 1000.0
+        );
+    }
 }
 
 impl Detalle {
@@ -248,18 +283,24 @@ fn abrir_y_esperar(
     let mut por_segundo = 0;
     unsafe { _ = QueryPerformanceFrequency(&mut por_segundo) };
 
+    let mut primer_punto = None;
     let inicio = reloj();
     let limite = Instant::now() + LIMITE;
     let proceso = Proceso::abrir(visor, foto)
         .map_err(|e| format!("no se pudo abrir {}: {e}", visor.nombre))?;
     while Instant::now() < limite {
         if let Some(c) = vigia.mirar()
-            && c.magenta
             && c.momento >= inicio
+            && c.puntos > 0
         {
+            let primero = *primer_punto.get_or_insert(c);
+            if !c.magenta() {
+                continue;
+            }
+            let listo = reloj();
             let por_ms = por_segundo as f64 / 1e3;
             let ms = (c.momento - inicio) as f64 / por_ms;
-            return Ok(Some(Abierta { ms, inicio, por_ms, proceso }));
+            return Ok(Some(Abierta { ms, inicio, por_ms, proceso, primero, umbral: c, listo }));
         }
     }
     Ok(None)
@@ -272,10 +313,10 @@ fn esperar_pantalla_limpia(vigia: &mut Vigia) -> Result<(), String> {
     let mut magenta = false;
     while Instant::now() < limite {
         if let Some(c) = vigia.mirar() {
-            if c.magenta || magenta {
+            if c.magenta() || magenta {
                 quieta = Instant::now();
             }
-            magenta = c.magenta;
+            magenta = c.magenta();
         }
         if !magenta && quieta.elapsed() > Duration::from_millis(150) {
             return Ok(());

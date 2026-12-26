@@ -1,0 +1,52 @@
+# Compila Zas en una Mac real, corre las pruebas del núcleo en Apple Silicon y mide cuánto tarda
+# en aparecer una foto, contra Vista Previa.
+name: Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mac/**"]
+    paths-ignore: ["docs/**", "**.md"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  medir:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: La Mac
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          system_profiler SPDisplaysDataType
+          rustup update stable --no-self-update
+          rustup default stable
+      - run: tools/mac/empaquetar.sh
+      - run: cargo test --release -p zas-nucleo
+      - name: Decodificar
+        run: |
+          cargo run --release -q -p medidor -- muestras
+          cargo build --release -q -p zas-nucleo --example decodificar
+          for f in muestras/*.jpg; do target/release/examples/decodificar "$f" 2560 1440; done
+      - name: Medir
+        run: |
+          defaults write com.apple.Preview ApplePersistenceIgnoreState YES
+          target/release/medir-mac 11 medir "Zas=$PWD/dist/Zas.app" \
+            "Vista Previa=/System/Applications/Preview.app" muestras/zas-12mp.jpg muestras/zas-24mp.jpg
+          cat medir/resumen.md >>"$GITHUB_STEP_SUMMARY"
+          tail -n +1 medir/etapas-*24mp-{1,2,3}.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.mac }}
+          path: |
+            medir/
+            dist/
+          retention-days: 14

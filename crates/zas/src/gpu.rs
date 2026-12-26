@@ -240,6 +240,11 @@ impl Gpu {
         c.iniciar_vuelo()
     }
 
+    pub fn esperar_vuelo(&self) -> Result<()> {
+        let Salida::Compuesta { c, .. } = &self.salida else { return Ok(()) };
+        c.esperar_vuelo()
+    }
+
     pub fn terminar_vuelo(&mut self, falta: Duration, fondo: ([u8; 3], f32)) -> Result<()> {
         let Salida::Compuesta { c, .. } = &mut self.salida else { return Ok(()) };
         c.terminar_vuelo(falta, fondo)

@@ -761,12 +761,26 @@ pub fn densidad(hwnd: HWND) -> f32 {
 }
 
 pub fn mostrar(hwnd: HWND) {
+    mostrar_con(hwnd, SW_SHOW);
+    activar(hwnd);
+}
+
+/// Antes de iniciar el vuelo, deja visible la ventana y difiere la activación
+/// hasta haber enviado el primer cuadro. La maximizada mantiene el trato habitual.
+pub fn mostrar_para_efecto(hwnd: HWND) {
+    mostrar_con(hwnd, SW_SHOWNA);
+}
+
+fn mostrar_con(hwnd: HWND, normal: SHOW_WINDOW_CMD) {
     unsafe {
         // El Explorador pide «normal» para la primera ventana, y eso desharía la maximizada.
-        let como = if IsZoomed(hwnd).as_bool() { SW_SHOWMAXIMIZED } else { SW_SHOW };
+        let como = if IsZoomed(hwnd).as_bool() { SW_SHOWMAXIMIZED } else { normal };
         _ = ShowWindow(hwnd, como);
-        _ = SetForegroundWindow(hwnd);
     }
+}
+
+pub fn activar(hwnd: HWND) {
+    unsafe { _ = SetForegroundWindow(hwnd) };
 }
 
 /// La muestra sin que se vea, para pintarla con tiempo. `false`: no se puede, y sigue oculta.

@@ -161,7 +161,15 @@ pub fn interpretar(
         (mapa, original, o, None)
     } else {
         animada = puede_moverse(datos);
-        let (mapa, original, o, icc) = otros_formatos(datos, fondo, permiso)?;
+        let por_franjas = if !animada && hilos > 1 && datos.starts_with(&png_franjas::FIRMA) {
+            png_franjas::abrir(datos, destino, giro, fondo, permiso)?
+        } else {
+            None
+        };
+        let (mapa, original, o, icc) = match por_franjas {
+            Some(foto) => foto,
+            None => otros_formatos(datos, fondo, permiso)?,
+        };
         (mapa, original, o.girar(giro), icc)
     };
     let decodificar = t.elapsed();
@@ -186,6 +194,8 @@ pub fn interpretar(
         etapas: Etapas { leer: Duration::ZERO, decodificar, ajustar: t.elapsed() },
     })
 }
+
+mod png_franjas;
 
 type Decodificada = (Mapa, (usize, usize), Orientacion, Option<Vec<u8>>);
 
@@ -256,8 +266,12 @@ pub fn a_mapa(imagen: RgbaImage) -> (Mapa, bool) {
 }
 
 /// Apoya las partes transparentes sobre el fondo.
-pub fn apoyar(m: &mut Mapa, [r, g, b]: [u8; 3]) {
-    for p in m.bgrx.as_chunks_mut::<4>().0 {
+pub fn apoyar(m: &mut Mapa, fondo: [u8; 3]) {
+    apoyar_filas(&mut m.bgrx, fondo);
+}
+
+fn apoyar_filas(pixeles: &mut [u8], [r, g, b]: [u8; 3]) {
+    for p in pixeles.as_chunks_mut::<4>().0 {
         let a = p[3] as u32;
         for (c, f) in p.iter_mut().zip([b, g, r]) {
             *c = ((*c as u32 * a + f as u32 * (255 - a) + 127) / 255) as u8;

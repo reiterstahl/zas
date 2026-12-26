@@ -49,6 +49,13 @@ define_class!(
             true
         }
 
+        /// Un clic en la bienvenida sirve aunque la ventana todavía no esté activa. Con una foto,
+        /// ese primer clic solo la activa, como en cualquier programa.
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn vale_el_primer_clic(&self, _: Option<&NSEvent>) -> bool {
+            con_app(|a| a.en_bienvenida()) == Some(true)
+        }
+
         #[unsafe(method(keyDown:))]
         fn tecla(&self, e: &NSEvent) {
             self.atender_tecla(e);

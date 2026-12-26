@@ -69,16 +69,18 @@ foreach ($ext in 'heic', 'avif', 'jpg') {
 # Gris con perfil y transparente a la izquierda: el fondo tiene que quedar con su color.
 Abre 'nada.png'; $i = Punto ($mx - 100) $my; $d = Punto ($mx + 100) $my
 Exige ((Cerca $i 22 24 29 1) -and (Cerca $d 128 128 128 2)) "png gris con perfil y transparencia: $i $d"; Cierra
-foreach ($f in 'mueve.gif', 'mueve.webp') {
+foreach ($f in 'mueve.gif', 'mueve.webp') { foreach ($intento in 1..3) {
   Abre $f; $vistos = @(); $reloj = [Diagnostics.Stopwatch]::StartNew(); $cambios = @()
   while ($reloj.ElapsedMilliseconds -lt 4200) {
     $c = Punto $mx $my; $n = "$($c.R),$($c.G),$($c.B)"
     if ($vistos.Count -eq 0 -or $vistos[-1] -ne $n) { $vistos += $n; $cambios += $reloj.ElapsedMilliseconds } }
   $solo = ($vistos | Sort-Object -Unique) -join ' '
+  $frente = (Get-Process -Id ([V]::AlFrente()) -ErrorAction SilentlyContinue).ProcessName
+  if ($frente -ne 'zas' -and $intento -lt 3) { Write-Host "aviso: $frente tapó a $f; se repite"; Cierra; continue }
   # Cada cuadro dura 400 ms: en 4,2 s caben unos 10 cambios.
   Exige ($solo -eq '0,255,0 255,0,0' -and $cambios.Count -ge 9 -and $cambios.Count -le 13) "$f se mueve a su ritmo: $($cambios.Count) cambios, colores $solo"
-  Cierra
-}
+  Cierra; break
+} }
 # --- Muchas aperturas seguidas de una foto de 24 MP: ninguna se puede colgar
 $b = New-Object Drawing.Bitmap 1500, 1000; $azar = New-Object Random 7
 foreach ($i in 1..6000) {

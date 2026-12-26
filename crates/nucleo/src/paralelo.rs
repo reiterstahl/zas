@@ -10,6 +10,9 @@
 //!    se propaga a los demás: el resultado no es aproximado.
 //! 3. Con eso se arma un JPEG independiente por franja, y libjpeg-turbo decodifica todos a la vez.
 //!
+//! Los pasos se solapan: apenas se sabe dónde empieza y termina una franja, el hilo que esté libre la
+//! decodifica, aunque otros sigan recorriendo lo que falta.
+//!
 //! El valor base (DC) de cada bloque se guarda como diferencia con el anterior. Una franja del medio
 //! necesita partir del valor acumulado, así que lleva adelante una fila postiza que suma justo eso y
 //! después se descarta. Ante cualquier duda se devuelve `None` y se decodifica como siempre.
@@ -18,7 +21,7 @@ use crate::color::Perfil;
 use crate::escalar::{Bordes, Reductor};
 use crate::{Mapa, Parte};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, mpsc};
+use std::sync::{Condvar, Mutex, OnceLock, mpsc};
 use turbojpeg::{ScalingFactor, raw};
 
 /// Con menos datos que esto, repartir cuesta más de lo que ahorra.
@@ -51,10 +54,11 @@ pub fn decodificar(
 
 pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize, ajuste: &Ajuste) -> Option<Mapa> {
     let c = Cabecera::leer(jpeg)?;
+    let crudos = &jpeg[c.datos..];
     let cortes = if c.reinicio > 0 {
-        Cortes::por_marcas(&c, &jpeg[c.datos..])?
+        Cortes::Marcas(Marcas::buscar(&c, crudos)?)
     } else {
-        Cortes::por_recorrido(&c, &jpeg[c.datos..], hilos)?
+        Cortes::Recorrido(Recorrido::nuevo(crudos, hilos))
     };
 
     let octavos = factor.scale(8);
@@ -84,34 +88,70 @@ pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize, ajuste: &Ajust
 
     let mut bgrx = vec![0u8; final_.0 * final_.1 * 4];
     let mut resto = bgrx.as_mut_slice();
-    let mut trabajos = Vec::new();
+    let mut franjas = Vec::new();
     for l in limites.windows(2) {
         let salen = |l| reductor.as_ref().map_or(pixel(l), |r| r.filas_antes_de(pixel(l)));
         let y = salen(l[0]);
         let (mia, demas) = resto.split_at_mut((salen(l[1]) - y) * final_.0 * 4);
         resto = demas;
-        trabajos.push((l[0], l[1], y, mia));
+        franjas.push((l[0], l[1], y, mia));
     }
-    let cola = Mutex::new(trabajos.into_iter());
+    let pendiente = Mutex::new(Pendiente {
+        trozo: 0,
+        empalme: Empalme::nuevo(&c),
+        franjas: franjas.into_iter().peekable(),
+    });
+    let novedad = Condvar::new();
     let fallo = AtomicBool::new(false);
+    // Con el candado tomado, para que nadie se quede esperando una novedad que ya pasó.
+    let abandonar = || {
+        let _p = pendiente.lock();
+        fallo.store(true, Ordering::Relaxed);
+        novedad.notify_all();
+    };
     let (perfil, avisar) = (ajuste.perfil, ajuste.avisar);
     let avisar = |y, pixeles: &[u8]| {
         avisar.is_none_or(|a| a(Parte { ancho: final_.0, alto: final_.1, y, pixeles }))
     };
     std::thread::scope(|s| {
         let (terminadas, llegan) = mpsc::channel();
-        for _ in 0..hilos.min(limites.len() - 1) {
+        for _ in 0..hilos {
             let terminadas = terminadas.clone();
-            let (cola, fallo, reductor, bordes) = (&cola, &fallo, &reductor, &bordes);
+            let (pendiente, novedad, abandonar) = (&pendiente, &novedad, &abandonar);
+            let (fallo, reductor, bordes) = (&fallo, &reductor, &bordes);
             let (c, cortes) = (&c, &cortes);
             s.spawn(move || {
+                // Si este hilo entrara en pánico, los que esperan no se enterarían.
+                let _cuidado = AlEntrarEnPanico(abandonar);
                 let d = Turbo::nuevo();
                 let mut propia = Vec::new();
-                while !fallo.load(Ordering::Relaxed) {
-                    let Some((desde, hasta, y, salida)) = cola.lock().unwrap().next() else {
-                        return;
+                loop {
+                    let tarea = {
+                        let mut p = pendiente.lock().unwrap();
+                        loop {
+                            if fallo.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            match p.siguiente(c, cortes, vecinas) {
+                                Siguiente::Tarea(t) => break t,
+                                Siguiente::Esperar => p = novedad.wait(p).unwrap(),
+                                Siguiente::Nada => return,
+                            }
+                        }
                     };
-                    let hecha = cortes.armar(c, desde, hasta, vecinas).and_then(|f| {
+                    let (lugar, (desde, hasta, y, salida)) = match tarea {
+                        Tarea::Franja(lugar, f) => (lugar, f),
+                        Tarea::Recorrer(r, i) => {
+                            r.recorrer(c, i);
+                            let bien = pendiente.lock().unwrap().empalme.avanzar(c, &r.trozos);
+                            if bien.is_none() {
+                                return abandonar();
+                            }
+                            novedad.notify_all();
+                            continue;
+                        }
+                    };
+                    let hecha = cortes.armar(c, &lugar).and_then(|f| {
                         let Some(r) = reductor else {
                             d.decodificar(&f, factor, por_fila, ancho, salida)?;
                             return Some(salida);
@@ -125,9 +165,7 @@ pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize, ajuste: &Ajust
                         let completas = r.franja(entera, desde, salida, bordes);
                         Some(&mut salida[..completas * final_.0 * 4])
                     });
-                    let Some(hecha) = hecha else {
-                        return fallo.store(true, Ordering::Relaxed);
-                    };
+                    let Some(hecha) = hecha else { return abandonar() };
                     if let Some(p) = perfil {
                         p.aplicar_filas(hecha, final_.0 * 4);
                     }
@@ -140,7 +178,7 @@ pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize, ajuste: &Ajust
         for (y, pixeles) in llegan {
             let sirve = !fallo.load(Ordering::Relaxed) && !pixeles.is_empty();
             if sirve && !avisar(y, pixeles) {
-                fallo.store(true, Ordering::Relaxed);
+                abandonar();
             }
         }
     });
@@ -159,6 +197,66 @@ pub fn repartir(jpeg: &[u8], factor: ScalingFactor, hilos: usize, ajuste: &Ajust
         }
     }
     Some(Mapa { ancho: final_.0, alto: final_.1, bgrx })
+}
+
+/// Primera fila de bloques, la siguiente a la última, primera fila de la salida y sus píxeles.
+type Destino<'s> = (usize, usize, usize, &'s mut [u8]);
+
+/// Lo que queda por hacer.
+struct Pendiente<'s> {
+    /// El próximo trozo que hay que recorrer.
+    trozo: usize,
+    empalme: Empalme,
+    franjas: std::iter::Peekable<std::vec::IntoIter<Destino<'s>>>,
+}
+
+enum Tarea<'c, 's> {
+    Recorrer(&'c Recorrido<'c>, usize),
+    Franja(Lugar, Destino<'s>),
+}
+
+enum Siguiente<'c, 's> {
+    Tarea(Tarea<'c, 's>),
+    /// Falta que otro hilo termine de recorrer.
+    Esperar,
+    Nada,
+}
+
+impl<'s> Pendiente<'s> {
+    /// Primero se recorre: de eso dependen las franjas.
+    fn siguiente<'c>(
+        &mut self,
+        c: &Cabecera,
+        cortes: &'c Cortes<'c>,
+        vecinas: usize,
+    ) -> Siguiente<'c, 's> {
+        if let Cortes::Recorrido(r) = cortes
+            && self.empalme.fin.is_none()
+            && self.trozo < r.trozos.len()
+        {
+            self.trozo += 1;
+            return Siguiente::Tarea(Tarea::Recorrer(r, self.trozo - 1));
+        }
+        let Some(&(desde, hasta, ..)) = self.franjas.peek() else { return Siguiente::Nada };
+        let lugar = match cortes {
+            Cortes::Marcas(m) => Some(m.ubicar(c, desde, hasta, vecinas)),
+            Cortes::Recorrido(_) => self.empalme.ubicar(c, desde, hasta, vecinas),
+        };
+        match lugar {
+            Some(l) => Siguiente::Tarea(Tarea::Franja(l, self.franjas.next().unwrap())),
+            None => Siguiente::Esperar,
+        }
+    }
+}
+
+struct AlEntrarEnPanico<F: Fn()>(F);
+
+impl<F: Fn()> Drop for AlEntrarEnPanico<F> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            (self.0)();
+        }
+    }
 }
 
 /// Un JPEG completo con una parte de las filas.
@@ -513,7 +611,7 @@ struct Punto {
     dc: [i32; MAX_COMPONENTES],
 }
 
-/// Lector sobre los datos sin escapes, con ocho ceros de más al final.
+/// Lector sobre datos sin escapes, con ocho ceros de más al final.
 struct Lector<'a> {
     c: &'a Cabecera,
     datos: &'a [u8],
@@ -585,7 +683,7 @@ impl Lector<'_> {
 
     /// Anota los MCU que empiezan en `desde..hasta`, y dónde sigue el siguiente.
     fn recorrer(&self, desde: u64, hasta: u64) -> (Vec<Punto>, Punto) {
-        let mut puntos = Vec::with_capacity(self.c.mcu_totales().min(1 << 16));
+        let mut puntos = Vec::with_capacity(self.c.mcu_totales().min(1 << 13));
         let mut p = Punto { bit: desde, ..Default::default() };
         while p.bit < hasta {
             let antes = p;
@@ -604,22 +702,19 @@ impl Lector<'_> {
     }
 }
 
-/// Saca los escapes (`FF 00`) hasta la primera marca y agrega ocho ceros.
-fn sin_escapes(datos: &[u8]) -> Vec<u8> {
-    let mut v = Vec::with_capacity(datos.len() + 8);
+/// Agrega los datos sin los escapes (`FF 00`). Se detiene en la primera marca, y en ese caso da `true`.
+fn sin_escapes(datos: &[u8], v: &mut Vec<u8>) -> bool {
     let mut resto = datos;
     while let Some(i) = memchr::memchr(0xFF, resto) {
         v.extend_from_slice(&resto[..i]);
         if resto.get(i + 1) != Some(&0) {
-            resto = &[];
-            break;
+            return true;
         }
         v.push(0xFF);
         resto = &resto[i + 2..];
     }
     v.extend_from_slice(resto);
-    v.extend_from_slice(&[0; 8]);
-    v
+    false
 }
 
 #[inline(always)]
@@ -633,75 +728,69 @@ fn tiene_ff(x: u64) -> bool {
 
 /// Dónde se puede cortar la foto.
 enum Cortes<'a> {
-    /// En cualquier fila: se sabe el estado al comienzo de cada una.
-    Filas { datos: Vec<u8>, inicios: Vec<Punto> },
+    /// En cualquier fila, a medida que se la recorre.
+    Recorrido(Recorrido<'a>),
     /// En las marcas de reinicio que coinciden con un comienzo de fila.
-    Marcas { datos: &'a [u8], intervalos: Vec<usize>, fin: usize, cada: usize },
+    Marcas(Marcas<'a>),
 }
 
-impl<'a> Cortes<'a> {
-    fn por_recorrido(c: &Cabecera, crudos: &[u8], hilos: usize) -> Option<Self> {
-        let datos = sin_escapes(crudos);
-        let l = Lector { c, datos: &datos, bits: (datos.len() as u64 - 8) * 8 };
-        let n = hilos as u64;
-        let borde = |i: u64| l.bits / 8 * i / n * 8;
-        let trozos: Vec<(Vec<Punto>, Punto)> = std::thread::scope(|s| {
-            let l = &l;
-            let hilos: Vec<_> = (0..n)
-                .map(|i| {
-                    let (desde, hasta) = (borde(i), if i + 1 == n { l.bits } else { borde(i + 1) });
-                    s.spawn(move || l.recorrer(desde, hasta))
-                })
-                .collect();
-            hilos.into_iter().map(|h| h.join().unwrap()).collect()
-        });
+/// Lo que ocupa una franja, con las filas vecinas que haga falta decodificar.
+struct Lugar {
+    /// Filas de bloques.
+    desde: usize,
+    hasta: usize,
+    /// Cuántas del principio son vecinas.
+    sobran: usize,
+    inicio: Punto,
+    fin: u64,
+}
 
-        let (total, ancho) = (c.mcu_totales(), c.mcu_por_fila);
-        let mut inicios = Vec::with_capacity(c.filas);
-        let mut p = Punto::default();
-        let mut vistos = 0;
-        // Si un trozo no se sincroniza, hay que releerlo acá. Un poco está bien; mucho, no conviene.
-        let mut paciencia = total / 20 + 64;
-        for (puntos, fin) in &trozos {
-            let mut j = 0;
-            while vistos < total && p.bit < fin.bit {
-                j += puntos[j..].partition_point(|q| q.bit < p.bit);
-                if let Some(q) = puntos.get(j)
-                    && q.bit == p.bit
-                {
-                    // De acá en adelante, el trozo vale: solo hay que sumarle lo acumulado.
-                    let sumar = |q: &Punto| Punto {
-                        bit: q.bit,
-                        dc: std::array::from_fn(|k| {
-                            q.dc[k].wrapping_add(p.dc[k]).wrapping_sub(puntos[j].dc[k])
-                        }),
-                    };
-                    let primera = vistos.next_multiple_of(ancho) - vistos;
-                    inicios.extend(puntos[j..].iter().skip(primera).step_by(ancho).map(sumar));
-                    vistos += puntos.len() - j;
-                    p = sumar(fin);
-                    break;
-                }
-                if vistos % ancho == 0 {
-                    inicios.push(p);
-                }
-                l.avanzar(&mut p)?;
-                vistos += 1;
-                paciencia = paciencia.checked_sub(1)?;
-            }
-        }
-        inicios.truncate(c.filas);
-        (vistos >= total && inicios.len() == c.filas).then_some(Self::Filas { datos, inicios })
+impl Lugar {
+    fn nuevo(c: &Cabecera, desde: usize, hasta: usize, vecinas: usize, paso: usize) -> Self {
+        let a = desde.saturating_sub(vecinas) / paso * paso;
+        let b = (hasta + vecinas).next_multiple_of(paso).min(c.filas);
+        Self { desde: a, hasta: b, sobran: desde - a, inicio: Punto::default(), fin: 0 }
     }
 
-    fn por_marcas(c: &Cabecera, datos: &'a [u8]) -> Option<Self> {
-        // Cada cuántos intervalos vuelve a empezar una fila justa.
+    /// Píxeles de alto.
+    fn alto(&self, c: &Cabecera) -> usize {
+        (self.hasta * c.mcu_alto).min(c.alto) - self.desde * c.mcu_alto
+    }
+}
+
+impl Cortes<'_> {
+    /// Filas de bloques entre un corte posible y el siguiente.
+    fn paso(&self, c: &Cabecera) -> usize {
+        match self {
+            Self::Recorrido(_) => 1,
+            Self::Marcas(m) => m.paso(c),
+        }
+    }
+
+    fn armar(&self, c: &Cabecera, lugar: &Lugar) -> Option<Franja> {
+        match self {
+            Self::Recorrido(r) => r.armar(c, lugar),
+            Self::Marcas(m) => m.armar(c, lugar),
+        }
+    }
+}
+
+struct Marcas<'a> {
+    datos: &'a [u8],
+    intervalos: Vec<usize>,
+    fin: usize,
+    /// Cada cuántos intervalos vuelve a empezar una fila justa.
+    cada: usize,
+}
+
+impl<'a> Marcas<'a> {
+    fn buscar(c: &Cabecera, datos: &'a [u8]) -> Option<Self> {
         let cada =
             (1..=c.mcu_por_fila).find(|k| (k * c.reinicio).is_multiple_of(c.mcu_por_fila))?;
         let mut intervalos = vec![0];
         let mut i = 0;
         let fin = loop {
-            i += datos.get(i..)?.iter().position(|&b| b == 0xFF)?;
+            i += memchr::memchr(0xFF, datos.get(i..)?)?;
             match *datos.get(i + 1)? {
                 0 => i += 2,
                 0xFF => i += 1,
@@ -715,59 +804,206 @@ impl<'a> Cortes<'a> {
                 _ => break i,
             }
         };
-        (intervalos.len() == c.mcu_totales().div_ceil(c.reinicio)).then_some(Self::Marcas {
-            datos,
-            intervalos,
-            fin,
-            cada,
-        })
+        let completa = intervalos.len() == c.mcu_totales().div_ceil(c.reinicio);
+        completa.then_some(Self { datos, intervalos, fin, cada })
     }
 
-    /// Filas de bloques entre un corte posible y el siguiente.
     fn paso(&self, c: &Cabecera) -> usize {
-        match self {
-            Self::Filas { .. } => 1,
-            Self::Marcas { cada, .. } => cada * c.reinicio / c.mcu_por_fila,
+        self.cada * c.reinicio / c.mcu_por_fila
+    }
+
+    fn ubicar(&self, c: &Cabecera, desde: usize, hasta: usize, vecinas: usize) -> Lugar {
+        Lugar::nuevo(c, desde, hasta, vecinas, self.paso(c))
+    }
+
+    fn armar(&self, c: &Cabecera, l: &Lugar) -> Option<Franja> {
+        let Self { datos, intervalos, fin, cada } = self;
+        let paso = self.paso(c);
+        let hasta_el_final = l.hasta == c.filas;
+        let (ia, ib) = (l.desde / paso * cada, l.hasta / paso * cada);
+        let hasta = if hasta_el_final { *fin } else { intervalos[ib] - 2 };
+        let alto = l.alto(c);
+        let mut j = c.con_alto(alto, hasta - intervalos[ia] + 2)?;
+        let base = j.len();
+        j.extend_from_slice(&datos[intervalos[ia]..hasta]);
+        // Las marcas van numeradas de 0 a 7 en ronda, desde el principio de cada archivo.
+        let ultimo = if hasta_el_final { intervalos.len() } else { ib };
+        for k in ia + 1..ultimo {
+            j[base + intervalos[k] - intervalos[ia] - 1] = 0xD0 + ((k - ia - 1) % 8) as u8;
+        }
+        j.extend_from_slice(&[0xFF, 0xD9]);
+        Some(Franja { jpeg: j, alto, sobran: l.sobran })
+    }
+}
+
+/// Bytes de más que lleva cada trozo, para poder terminar el MCU que empieza al final.
+const MARGEN: usize = 8 * 1024;
+const TROZO_MINIMO: usize = 16 * 1024;
+
+/// Los datos, en trozos que se limpian y se recorren por separado.
+struct Recorrido<'a> {
+    crudos: &'a [u8],
+    limites: Vec<usize>,
+    trozos: Vec<OnceLock<Trozo>>,
+}
+
+struct Trozo {
+    /// Sin escapes, con el margen y ocho ceros.
+    datos: Vec<u8>,
+    /// Los que son suyos, sin el margen.
+    bits: u64,
+    /// Acá terminan los datos de la foto.
+    ultimo: bool,
+    /// Contados desde su comienzo.
+    puntos: Vec<Punto>,
+    fin: Punto,
+    /// Bits de todos los anteriores. Se sabe al empalmarlo.
+    antes: OnceLock<u64>,
+}
+
+impl<'a> Recorrido<'a> {
+    fn nuevo(crudos: &'a [u8], hilos: usize) -> Self {
+        // Más trozos que hilos: así las primeras franjas se conocen antes.
+        let n = (hilos * 3).min(crudos.len() / TROZO_MINIMO).max(1);
+        let mut limites: Vec<usize> = (0..=n).map(|i| crudos.len() * i / n).collect();
+        for l in &mut limites[1..n] {
+            // Un escape no se puede partir al medio.
+            while *l < crudos.len() && crudos[*l - 1] == 0xFF {
+                *l += 1;
+            }
+        }
+        Self { crudos, limites, trozos: (0..n).map(|_| OnceLock::new()).collect() }
+    }
+
+    fn recorrer(&self, c: &Cabecera, i: usize) {
+        // Tras una tira larga de FF, un límite puede quedar pasado del siguiente.
+        let (desde, hasta) = (self.limites[i], self.limites[i + 1].max(self.limites[i]));
+        let mut datos = Vec::with_capacity(hasta - desde + MARGEN + 8);
+        let ultimo =
+            sin_escapes(&self.crudos[desde..hasta], &mut datos) || i + 1 == self.trozos.len();
+        let bits = datos.len() as u64 * 8;
+        if !ultimo {
+            sin_escapes(&self.crudos[hasta..(hasta + MARGEN).min(self.crudos.len())], &mut datos);
+        }
+        let con_margen = datos.len() as u64 * 8;
+        datos.extend_from_slice(&[0; 8]);
+        let (puntos, fin) = Lector { c, datos: &datos, bits: con_margen }.recorrer(0, bits);
+        _ = self.trozos[i].set(Trozo { datos, bits, ultimo, puntos, fin, antes: OnceLock::new() });
+    }
+
+    fn armar(&self, c: &Cabecera, l: &Lugar) -> Option<Franja> {
+        let postiza = usize::from(l.desde > 0);
+        let alto = l.alto(c) + postiza * c.mcu_alto;
+        let largo = ((l.fin - l.inicio.bit) / 8) as usize * 65 / 64 + 4096;
+        let mut e = Escritor::sobre(c.con_alto(alto, largo)?);
+        if postiza > 0 {
+            e.fila_postiza(c, l.inicio.dc)?;
+        }
+        for t in self.trozos.iter().map_while(OnceLock::get) {
+            let Some(&antes) = t.antes.get() else { break };
+            let (desde, hasta) = (l.inicio.bit.max(antes), l.fin.min(antes + t.bits));
+            if desde < hasta {
+                e.copiar(&t.datos, desde - antes, hasta - antes);
+            }
+        }
+        Some(Franja { jpeg: e.terminar(), alto, sobran: l.sobran + postiza })
+    }
+}
+
+/// Une los trozos en orden, a medida que se terminan de recorrer.
+struct Empalme {
+    /// El próximo trozo, y los bits que hay antes.
+    trozo: usize,
+    antes: u64,
+    /// Hasta dónde se sabe con certeza, y cuántos MCU van.
+    p: Punto,
+    vistos: usize,
+    /// El comienzo de cada fila de bloques.
+    inicios: Vec<Punto>,
+    /// Si un trozo no se sincroniza, hay que releerlo. Un poco está bien; mucho, no conviene.
+    paciencia: usize,
+    /// Dónde terminan los datos, cuando ya se vio todo.
+    fin: Option<u64>,
+}
+
+impl Empalme {
+    fn nuevo(c: &Cabecera) -> Self {
+        Self {
+            trozo: 0,
+            antes: 0,
+            p: Punto::default(),
+            vistos: 0,
+            inicios: Vec::with_capacity(c.filas),
+            paciencia: c.mcu_totales() / 20 + 64,
+            fin: None,
         }
     }
 
-    /// El JPEG con las filas `desde..hasta`, más las vecinas que hagan falta.
-    fn armar(&self, c: &Cabecera, desde: usize, hasta: usize, vecinas: usize) -> Option<Franja> {
-        let paso = self.paso(c);
-        let a = desde.saturating_sub(vecinas) / paso * paso;
-        let b = (hasta + vecinas).next_multiple_of(paso).min(c.filas);
-        let hasta_el_final = b == c.filas;
-        let propio = if hasta_el_final { c.alto - a * c.mcu_alto } else { (b - a) * c.mcu_alto };
-        match self {
-            Self::Filas { datos, inicios } => {
-                let fin =
-                    if hasta_el_final { (datos.len() as u64 - 8) * 8 } else { inicios[b].bit };
-                let postiza = usize::from(a > 0);
-                let alto = propio + postiza * c.mcu_alto;
-                let mut e = Escritor::sobre(
-                    c.con_alto(alto, ((fin - inicios[a].bit) / 8) as usize * 65 / 64 + 4096)?,
-                );
-                if a > 0 {
-                    e.fila_postiza(c, inicios[a].dc)?;
+    /// Suma los trozos que ya estén. `None` si la foto no se puede repartir.
+    fn avanzar(&mut self, c: &Cabecera, trozos: &[OnceLock<Trozo>]) -> Option<()> {
+        while self.fin.is_none()
+            && let Some(t) = trozos.get(self.trozo).and_then(OnceLock::get)
+        {
+            self.unir(c, t)?;
+            self.trozo += 1;
+            self.antes += t.bits;
+            if t.ultimo {
+                self.inicios.truncate(c.filas);
+                if self.vistos < c.mcu_totales() || self.inicios.len() < c.filas {
+                    return None;
                 }
-                e.copiar(datos, inicios[a].bit, fin);
-                Some(Franja { jpeg: e.terminar(), alto, sobran: desde - a + postiza })
-            }
-            Self::Marcas { datos, intervalos, fin, cada } => {
-                let (ia, ib) = (a / paso * cada, b / paso * cada);
-                let hasta = if hasta_el_final { *fin } else { intervalos[ib] - 2 };
-                let mut j = c.con_alto(propio, hasta - intervalos[ia] + 2)?;
-                let base = j.len();
-                j.extend_from_slice(&datos[intervalos[ia]..hasta]);
-                // Las marcas van numeradas de 0 a 7 en ronda, desde el principio de cada archivo.
-                let ultimo = if hasta_el_final { intervalos.len() } else { ib };
-                for k in ia + 1..ultimo {
-                    j[base + intervalos[k] - intervalos[ia] - 1] = 0xD0 + ((k - ia - 1) % 8) as u8;
-                }
-                j.extend_from_slice(&[0xFF, 0xD9]);
-                Some(Franja { jpeg: j, alto: propio, sobran: desde - a })
+                self.fin = Some(self.antes);
             }
         }
+        Some(())
+    }
+
+    fn unir(&mut self, c: &Cabecera, t: &Trozo) -> Option<()> {
+        let (total, ancho, antes) = (c.mcu_totales(), c.mcu_por_fila, self.antes);
+        _ = t.antes.set(antes);
+        if self.vistos >= total {
+            return Some(()); // sobran datos después de la foto
+        }
+        let l = Lector { c, datos: &t.datos, bits: t.datos.len() as u64 * 8 - 64 };
+        // Dentro del trozo se cuenta desde su comienzo.
+        let mut p = Punto { bit: self.p.bit.checked_sub(antes)?, dc: self.p.dc };
+        let global = |p: Punto| Punto { bit: p.bit + antes, dc: p.dc };
+        let mut j = 0;
+        while self.vistos < total && p.bit < t.fin.bit {
+            j += t.puntos[j..].partition_point(|q| q.bit < p.bit);
+            if let Some(q) = t.puntos.get(j)
+                && q.bit == p.bit
+            {
+                // De acá en adelante, el trozo vale: solo hay que sumarle lo acumulado.
+                let sumar = |q: &Punto| Punto {
+                    bit: q.bit,
+                    dc: std::array::from_fn(|k| {
+                        q.dc[k].wrapping_add(p.dc[k]).wrapping_sub(t.puntos[j].dc[k])
+                    }),
+                };
+                let primera = self.vistos.next_multiple_of(ancho) - self.vistos;
+                let filas = t.puntos[j..].iter().skip(primera).step_by(ancho);
+                self.inicios.extend(filas.map(|q| global(sumar(q))));
+                self.vistos += t.puntos.len() - j;
+                p = sumar(&t.fin);
+                break;
+            }
+            if self.vistos.is_multiple_of(ancho) {
+                self.inicios.push(global(p));
+            }
+            l.avanzar(&mut p)?;
+            self.vistos += 1;
+            self.paciencia = self.paciencia.checked_sub(1)?;
+        }
+        self.p = global(p);
+        Some(())
+    }
+
+    /// Dónde está una franja, si ya se sabe.
+    fn ubicar(&self, c: &Cabecera, desde: usize, hasta: usize, vecinas: usize) -> Option<Lugar> {
+        let l = Lugar::nuevo(c, desde, hasta, vecinas, 1);
+        let fin = if l.hasta == c.filas { self.fin? } else { self.inicios.get(l.hasta)?.bit };
+        Some(Lugar { inicio: self.inicios[l.desde], fin, ..l })
     }
 }
 

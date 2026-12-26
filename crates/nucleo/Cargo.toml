@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "webp", "gif", "bmp"] }
 memchr = "2"
+libwebp-sys = { version = "0.14.5", default-features = false, features = ["std"] }
 moxcms = "0.8"
 turbojpeg = { version = "1.6", default-features = false, features = ["cmake", "require-simd"] }
 

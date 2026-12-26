@@ -27,6 +27,8 @@ for p in paquetes:
     carpeta = registro / f"{crate}-{version[1:]}"
     archivos = [a for a in carpeta.iterdir()
                 if a.is_file() and a.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "UNLICENSE"))]
+    if crate == "libwebp-sys":
+        archivos += [carpeta / "vendor" / n for n in ("COPYING", "PATENTS")]
     if crate == "turbojpeg-sys":
         # Dentro va el código C de libjpeg-turbo, con sus propias condiciones.
         c = [a for n in ("LICENSE.md", "README.ijg") for a in carpeta.rglob(n)]

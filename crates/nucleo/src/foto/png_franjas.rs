@@ -160,7 +160,7 @@ mod pruebas {
                 let (m, _, _, _) = abrir(&datos, destino, giro, fondo, &siempre).unwrap().unwrap();
                 let original =
                     interpretar(&datos, destino, fondo, giro, true, 1, &siempre).unwrap();
-                let m = Orientacion::NORMAL.girar(giro).aplicar(m);
+                let m = Orientacion::NORMAL.girar(giro).aplicar(m, 1);
                 assert_eq!((m.ancho, m.alto), (original.mapa.ancho, original.mapa.alto));
                 assert!(m.bgrx == original.mapa.bgrx);
             }

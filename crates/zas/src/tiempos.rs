@@ -1,5 +1,6 @@
 //! Desglose de lo que tarda el primer cuadro, para `--tiempos`.
 
+use crate::adelanto;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Mutex;
@@ -45,6 +46,11 @@ pub fn anotar(archivo: &Path, pintor: &str, etapas: Option<Etapas>) -> std::io::
             fila += &format!(";dura_{nombre}={:.1}", d.as_secs_f64() * 1e3);
         }
     }
+    let (pintando, partes, estrenadas) = adelanto::costo();
+    fila += &format!(
+        ";dura_adelanto={:.1};partes={partes};estrenadas={estrenadas}",
+        pintando.as_secs_f64() * 1e3
+    );
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(archivo)?;
     writeln!(f, "{fila}")
 }

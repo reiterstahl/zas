@@ -107,8 +107,11 @@ pub fn ejecutar() {
 
     // La foto empieza a cargar antes de crear la ventana.
     let avisar = buzon.clone();
-    let cargador =
-        Cargador::con_adelanto(move || avisar.enviar(Mensaje::FotoLista), adelanto::pintar);
+    let lista = move || {
+        adelanto::llego();
+        avisar.enviar(Mensaje::FotoLista);
+    };
+    let cargador = Cargador::con_adelanto(lista, adelanto::pintar);
     if let Some(foto) = &opciones.foto {
         let r = if completa { pantalla.rcMonitor } else { centrado(&pantalla.rcWork) };
         let destino = lugar

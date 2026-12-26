@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, pose};
-use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar};
+use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 pub const PACIENCIA: Duration = Duration::from_millis(150);
@@ -180,6 +180,7 @@ impl App {
             marcar("tapada");
             adelanto::empezar(self.tapada.then_some((self.hwnd, self.tamano)));
             self.abrir(foto);
+            adelanto::estrenar();
         } else {
             adelanto::empezar(None);
             self.mostrar_ventana();
@@ -496,7 +497,7 @@ impl App {
             let vueltas = (self.giro + 4 - m.giro) % 4;
             let o = Orientacion::NORMAL.girar(vueltas);
             m.foto = Arc::new(Foto {
-                mapa: o.copiar(&m.foto.mapa),
+                mapa: o.copiar(&m.foto.mapa, nucleos()),
                 original: o.dimensiones(m.foto.original.0, m.foto.original.1),
                 ..*m.foto
             });
@@ -921,7 +922,7 @@ fn subir_girado(gpu: &Gpu, m: &Mapa, giro: u8) -> Option<Textura> {
     if giro == 0 {
         return gpu.subir(m).ok();
     }
-    gpu.subir(&Orientacion::NORMAL.girar(giro).copiar(m)).ok()
+    gpu.subir(&Orientacion::NORMAL.girar(giro).copiar(m, nucleos())).ok()
 }
 
 fn nombre(ruta: &Path) -> String {

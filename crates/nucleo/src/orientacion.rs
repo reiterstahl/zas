@@ -1,4 +1,5 @@
 use crate::Mapa;
+use std::sync::Mutex;
 
 /// Valor EXIF de orientación, de 1 a 8. Indica cómo girar la imagen para verla derecha.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,38 +31,60 @@ impl Orientacion {
         exif_de_jpeg(jpeg).and_then(orientacion_tiff).map_or(Self::NORMAL, Self::nueva)
     }
 
-    pub fn aplicar(self, m: Mapa) -> Mapa {
-        if self == Self::NORMAL { m } else { self.copiar(&m) }
+    pub fn aplicar(self, m: Mapa, hilos: usize) -> Mapa {
+        if self == Self::NORMAL { m } else { self.copiar(&m, hilos) }
     }
 
     /// Como `aplicar`, sin gastar la original.
-    pub fn copiar(self, m: &Mapa) -> Mapa {
+    pub fn copiar(self, m: &Mapa, hilos: usize) -> Mapa {
+        /// Filas que gira cada hilo por vez, y lado de los bloques: recorrer columnas enteras
+        /// desaprovecharía la caché del procesador.
+        const TANDA: usize = 64;
+        const B: usize = 32;
+        /// Con menos píxeles que estos, despertar a otro hilo tarda más que girar.
+        const POR_HILO: usize = 128 * 1024;
+
         let (w, h) = (m.ancho, m.alto);
         let (ancho, alto) = self.dimensiones(w, h);
         let origen = m.bgrx.as_chunks::<4>().0;
+        // De qué píxel sale el primero, y cuánto hay que moverse para el de la derecha y el de abajo.
+        let (w_, ultima) = (w as isize, (w * h - w) as isize);
+        let (primero, derecha, abajo) = match self.0 {
+            1 => (0, 1, w_),
+            2 => (w_ - 1, -1, w_),
+            3 => (ultima + w_ - 1, -1, -w_),
+            4 => (ultima, 1, -w_),
+            5 => (0, w_, 1),
+            6 => (ultima, -w_, 1),
+            7 => (ultima + w_ - 1, -w_, -1),
+            _ => (w_ - 1, w_, -1),
+        };
         let mut bgrx = vec![0u8; w * h * 4];
-        let destino = bgrx.as_chunks_mut::<4>().0;
-        // Por bloques: recorrer columnas enteras desaprovecharía la caché del procesador.
-        const B: usize = 32;
-        for by in (0..alto).step_by(B) {
-            for bx in (0..ancho).step_by(B) {
-                for y in by..(by + B).min(alto) {
-                    for x in bx..(bx + B).min(ancho) {
-                        let (ox, oy) = match self.0 {
-                            1 => (x, y),
-                            2 => (w - 1 - x, y),
-                            3 => (w - 1 - x, h - 1 - y),
-                            4 => (x, h - 1 - y),
-                            5 => (y, x),
-                            6 => (y, h - 1 - x),
-                            7 => (w - 1 - y, h - 1 - x),
-                            _ => (w - 1 - y, x),
-                        };
-                        destino[y * ancho + x] = origen[oy * w + ox];
+        let tandas = bgrx.as_chunks_mut::<4>().0.chunks_mut(ancho * TANDA).enumerate();
+        let tandas = Mutex::new(tandas);
+        let girar = || {
+            loop {
+                let Some((i, tanda)) = tandas.lock().unwrap().next() else { return };
+                for (j, bloque) in tanda.chunks_mut(ancho * B).enumerate() {
+                    let arriba = i * TANDA + j * B;
+                    for x in (0..ancho).step_by(B) {
+                        for (y, fila) in (arriba..).zip(bloque.chunks_exact_mut(ancho)) {
+                            let mut o = primero + x as isize * derecha + y as isize * abajo;
+                            for destino in &mut fila[x..(x + B).min(ancho)] {
+                                *destino = origen[o as usize];
+                                o += derecha;
+                            }
+                        }
                     }
                 }
             }
-        }
+        };
+        std::thread::scope(|s| {
+            for _ in 1..hilos.min(w * h / POR_HILO).min(alto.div_ceil(TANDA)) {
+                s.spawn(girar);
+            }
+            girar();
+        });
         Mapa { ancho, alto, bgrx }
     }
 }
@@ -148,14 +171,14 @@ pub mod pruebas {
         let m = || Mapa { ancho: 3, alto: 2, bgrx: (0..24).collect() };
         let ver = |m: Mapa| (m.ancho, m.alto, m.bgrx);
         for o in (1..=8).map(Orientacion) {
-            let mut a_mano = o.aplicar(m());
+            let mut a_mano = o.aplicar(m(), 1);
             for cuartos in 0..=4 {
                 assert_eq!(
-                    ver(o.girar(cuartos).aplicar(m())),
+                    ver(o.girar(cuartos).aplicar(m(), 1)),
                     (a_mano.ancho, a_mano.alto, a_mano.bgrx.clone()),
                     "{o:?} y {cuartos}"
                 );
-                a_mano = Orientacion(6).aplicar(a_mano);
+                a_mano = Orientacion(6).aplicar(a_mano, 1);
             }
         }
     }
@@ -166,7 +189,7 @@ pub mod pruebas {
         //                 3 4 5
         let ver = |o| {
             let bgrx = (0..6u8).flat_map(|i| [i; 4]).collect();
-            let r = Orientacion(o).aplicar(Mapa { ancho: 3, alto: 2, bgrx });
+            let r = Orientacion(o).aplicar(Mapa { ancho: 3, alto: 2, bgrx }, 1);
             (r.ancho, r.bgrx.iter().step_by(4).copied().collect::<Vec<_>>())
         };
         assert_eq!(ver(1), (3, vec![0, 1, 2, 3, 4, 5]));
@@ -177,5 +200,40 @@ pub mod pruebas {
         assert_eq!(ver(6), (2, vec![3, 0, 4, 1, 5, 2]));
         assert_eq!(ver(7), (2, vec![5, 2, 4, 1, 3, 0]));
         assert_eq!(ver(8), (2, vec![2, 5, 1, 4, 0, 3]));
+    }
+
+    #[test]
+    fn repartir_el_giro_da_lo_mismo() {
+        for (w, h) in [(1, 1), (33, 1), (1, 65), (64, 129), (1031, 777), (640, 1024)] {
+            let m = Mapa {
+                ancho: w,
+                alto: h,
+                bgrx: (0..w as u32 * h as u32).flat_map(u32::to_le_bytes).collect(),
+            };
+            for o in 1..=8 {
+                let (ancho, alto) = Orientacion(o).dimensiones(w, h);
+                let esperado: Vec<u8> = (0..alto)
+                    .flat_map(|y| (0..ancho).map(move |x| (x, y)))
+                    .flat_map(|(x, y)| {
+                        let (ox, oy) = match o {
+                            1 => (x, y),
+                            2 => (w - 1 - x, y),
+                            3 => (w - 1 - x, h - 1 - y),
+                            4 => (x, h - 1 - y),
+                            5 => (y, x),
+                            6 => (y, h - 1 - x),
+                            7 => (w - 1 - y, h - 1 - x),
+                            _ => (w - 1 - y, x),
+                        };
+                        ((oy * w + ox) as u32).to_le_bytes()
+                    })
+                    .collect();
+                for hilos in [0, 1, 2, 5, 16] {
+                    let r = Orientacion(o).copiar(&m, hilos);
+                    assert_eq!((r.ancho, r.alto), (ancho, alto));
+                    assert!(r.bgrx == esperado, "{w}×{h}, {o}, {hilos} hilos");
+                }
+            }
+        }
     }
 }

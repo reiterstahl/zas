@@ -70,10 +70,14 @@ pub fn colorref(color: [u8; 3]) -> COLORREF {
 
 /// Deja la ventana sin nada pintado. Con la transparencia encendida, el negro de GDI es un hueco.
 pub fn vaciar(hwnd: HWND, (ancho, alto): (usize, usize)) {
+    vaciar_filas(hwnd, ancho, 0, alto);
+}
+
+pub fn vaciar_filas(hwnd: HWND, ancho: usize, y: usize, filas: usize) {
     unsafe {
         let dc = GetDC(Some(hwnd));
-        let todo = RECT { left: 0, top: 0, right: ancho as i32, bottom: alto as i32 };
-        FillRect(dc, &todo, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+        let r = RECT { left: 0, top: y as i32, right: ancho as i32, bottom: (y + filas) as i32 };
+        FillRect(dc, &r, HBRUSH(GetStockObject(BLACK_BRUSH).0));
         ReleaseDC(Some(hwnd), dc);
     }
 }

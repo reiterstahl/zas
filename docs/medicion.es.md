@@ -15,7 +15,7 @@ Decir «el más rápido» sin números no vale. Por eso Zas trae su propio medid
 - Entre corridas cierra el proceso que abrió. Si un visor ya estaba abierto, lo omite.
 - Zas se mide a pantalla completa y en tres modos, sin mirar tus preferencias: con sus opciones de fábrica (`Zas`), con fondo traslúcido (`Zas (traslúcido)`) y con el efecto de apertura (`Zas (con efecto)`).
 
-Las fotos se generan en el momento y siempre son iguales: 24 MP por defecto; con `--completo`, también 12 y 45 MP. Con `--foto archivo` se miden otras, por ejemplo las mismas en PNG o WebP. Tienen que conservar el bloque magenta del centro.
+Las fotos se generan en el momento y siempre son iguales: 24 MP por defecto; con `--completo`, también 12 y 45 MP, y la de 12 como la guarda un celular en vertical: acostada, con el aviso de que hay que girarla. Con `--foto archivo` se miden otras, por ejemplo las mismas en PNG o WebP. Tienen que conservar el bloque magenta del centro.
 
 Con 20 corridas o más, la tabla suma el percentil 95 (P95): 19 de cada 20 aperturas tardaron eso o menos.
 

@@ -9,17 +9,33 @@ const TAMANOS: [(&str, usize, usize); 3] =
 /// Crea las fotos que falten; sin `todas`, solo la de 24 MP.
 pub fn preparar(carpeta: &Path, todas: bool) -> Result<Vec<PathBuf>, String> {
     std::fs::create_dir_all(carpeta).map_err(|e| e.to_string())?;
-    TAMANOS
+    let guardar = |nombre: &str, crear: &dyn Fn() -> Result<Vec<u8>, String>| {
+        let ruta = carpeta.join(format!("zas-{nombre}.jpg"));
+        if !ruta.exists() {
+            std::fs::write(&ruta, crear()?).map_err(|e| e.to_string())?;
+        }
+        Ok(ruta)
+    };
+    let mut fotos = TAMANOS
         .iter()
         .filter(|t| todas || t.0 == "24mp")
-        .map(|&(nombre, w, h)| {
-            let ruta = carpeta.join(format!("zas-{nombre}.jpg"));
-            if !ruta.exists() {
-                std::fs::write(&ruta, crear(w, h)?).map_err(|e| e.to_string())?;
-            }
-            Ok(ruta)
-        })
-        .collect()
+        .map(|&(nombre, w, h)| guardar(nombre, &|| crear(w, h)))
+        .collect::<Result<Vec<_>, String>>()?;
+    if todas {
+        let acostada = fotos[0].clone();
+        fotos.push(guardar("12mp-vertical", &|| {
+            std::fs::read(&acostada).map(vertical).map_err(|e| e.to_string())
+        })?);
+    }
+    Ok(fotos)
+}
+
+/// La misma foto como la guarda un celular derecho: acostada, y con el aviso EXIF de que hay que girarla.
+fn vertical(mut jpeg: Vec<u8>) -> Vec<u8> {
+    let exif =
+        b"\xFF\xE1\0\x22Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+    jpeg.splice(2..2, *exif);
+    jpeg
 }
 
 fn crear(ancho: usize, alto: usize) -> Result<Vec<u8>, String> {

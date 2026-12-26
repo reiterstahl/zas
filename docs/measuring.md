@@ -15,7 +15,7 @@ Claiming to be the fastest means nothing without numbers. Zas ships its own benc
 - Between runs, the tool closes the process it opened. Viewers that were already open are skipped.
 - Zas is measured full screen in three modes, ignoring your preferences: its default options (`Zas`), a see-through background (`Zas (traslúcido)`) and the opening effect (`Zas (con efecto)`).
 
-The photos are generated on the spot and are always identical: 24 MP by default, plus 12 and 45 MP with `--completo`. With `--foto file` you can measure others, such as the same ones in PNG or WebP. They must keep the magenta block in the center.
+The photos are generated on the spot and are always identical: 24 MP by default, plus 12 and 45 MP with `--completo`, which also adds the 12 MP one as an upright phone saves it: sideways, with a note saying it must be rotated. With `--foto file` you can measure others, such as the same ones in PNG or WebP. They must keep the magenta block in the center.
 
 With 20 runs or more, the table adds the 95th percentile (P95): 19 out of 20 openings took that long or less.
 
@@ -35,7 +35,7 @@ medidor.exe [--corridas 11] [--completo] [--detalle] [--foto file] [--solo Name]
 | Option | Meaning |
 |---|---|
 | `--corridas` | Number of runs per viewer |
-| `--completo` | Also test the 12 and 45 MP photos |
+| `--completo` | Also test the 12 and 45 MP photos, and a portrait one |
 | `--detalle` | Also measure the final image and peak memory |
 | `--solo` | Only viewers whose name contains this text |
 | `--visor` | Add a viewer by path; can be repeated |

@@ -188,7 +188,7 @@ pub fn interpretar(
     if let Some(p) = icc.and_then(|icc| Perfil::leer(&icc)).filter(|p| !p.es_de_tintas()) {
         p.aplicar(&mut mapa);
     }
-    let mapa = orientacion.aplicar(mapa);
+    let mapa = orientacion.aplicar(mapa, hilos);
     Ok(Foto {
         mapa,
         original: orientacion.dimensiones(original.0, original.1),

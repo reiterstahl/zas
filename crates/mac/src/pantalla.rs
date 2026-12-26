@@ -21,21 +21,21 @@ impl Pantalla {
     }
 
     /// Qué parte del ancho de la pantalla es magenta, de 0 a 1.
-    #[allow(deprecated)] // ScreenCaptureKit avisa por cuadros; para esto alcanza con mirar.
     pub fn parte(&self) -> Result<f64, String> {
+        let fila = self.fila()?;
+        let puntos = fila.as_chunks::<4>().0;
+        let magenta = puntos.iter().filter(|p| p[0] > 190 && p[1] < 90 && p[2] > 190).count();
+        Ok(magenta as f64 / puntos.len().max(1) as f64)
+    }
+
+    /// Los píxeles de la franja, en BGRA.
+    #[allow(deprecated)] // ScreenCaptureKit avisa por cuadros; para esto alcanza con mirar.
+    pub fn fila(&self) -> Result<Vec<u8>, String> {
         let imagen = CGDisplayCreateImageForRect(self.id, self.franja)
             .ok_or("macOS no deja mirar la pantalla")?;
-        let ancho = CGImage::width(Some(&imagen));
-        let datos = CGDataProvider::data(CGImage::data_provider(Some(&imagen)).as_deref())
-            .ok_or("la captura vino vacía")?;
-        let bytes = unsafe { datos.as_bytes_unchecked() };
-        let puntos = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .take(ancho)
-            .filter(|p| p[0] > 190 && p[1] < 90 && p[2] > 190)
-            .count();
-        Ok(puntos as f64 / ancho as f64)
+        let bytes = CGImage::width(Some(&imagen)) * 4;
+        CGDataProvider::data(CGImage::data_provider(Some(&imagen)).as_deref())
+            .and_then(|d| Some(unsafe { d.as_bytes_unchecked() }.get(..bytes)?.to_vec()))
+            .ok_or("la captura vino vacía".into())
     }
 }

@@ -5,6 +5,7 @@
   <key>CFBundleIdentifier</key><string>com.centeran.zas</string>
   <key>CFBundleName</key><string>Zas</string>
   <key>CFBundleExecutable</key><string>Zas</string>
+  <key>CFBundleIconFile</key><string>zas</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>VERSION</string>
   <key>CFBundleVersion</key><string>VERSION</string>

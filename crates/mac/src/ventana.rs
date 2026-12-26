@@ -95,6 +95,10 @@ impl Ventana {
         // F ya hace lo que haría el botón verde, sin la animación de macOS.
         v.setCollectionBehavior(NSWindowCollectionBehavior::FullScreenNone);
         v.setBackgroundColor(Some(&tinta(1.0)));
+        // La barra de título acompaña al fondo, aunque macOS esté en modo claro.
+        v.setAppearance(
+            NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref(),
+        );
         v.setMinSize(MINIMO);
         v.setContentView(Some(lienzo));
         v.setFrame_display(marco, false);

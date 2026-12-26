@@ -154,9 +154,21 @@ mod mac {
             self.lanzar(None)?;
             std::thread::sleep(Duration::from_millis(1500));
             self.capturar("sin foto: la bienvenida");
+            let antes = self.pantalla.fila()?;
             self.clic(centro);
-            std::thread::sleep(Duration::from_millis(1500));
-            self.capturar("clic: elegir una imagen");
+            // La primera vez, macOS puede tardar varios segundos en traer el diálogo.
+            let inicio = Instant::now();
+            while self.pantalla.fila()? == antes && inicio.elapsed() < Duration::from_secs(12) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let tardo = inicio.elapsed();
+            std::thread::sleep(Duration::from_millis(700));
+            let aparecio = tardo < Duration::from_secs(12);
+            self.anotar(
+                "clic: elegir una imagen",
+                aparecio,
+                &format!("a los {} ms", tardo.as_millis()),
+            );
             _ = Command::new("pkill")
                 .arg("-f")
                 .arg(format!("{}/Contents/MacOS/", self.app))

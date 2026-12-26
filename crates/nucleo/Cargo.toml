@@ -11,8 +11,6 @@ memchr = "2"
 libwebp-sys = { version = "0.14.5", default-features = false, features = ["std"] }
 moxcms = "0.8"
 turbojpeg = { version = "1.6", default-features = false, features = ["cmake", "require-simd"] }
-
-[dev-dependencies]
 png = "0.18"
 
 [lints.rust]

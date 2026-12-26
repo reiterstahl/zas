@@ -665,11 +665,12 @@ impl App {
             self.transparente = true;
             ventana::transparentar(self.hwnd, true);
             gdi::vaciar(self.hwnd, self.tamano);
-            // El compositor puede procesar el primer cuadro mientras Windows muestra y
-            // activa la ventana. Mostrarla incluso si falla Commit, para poder pintar por GDI.
+            // Si el vuelo empieza con la ventana oculta se puede perder la miniatura.
+            // Activarla después de Commit permite solapar el foco con la composición.
+            ventana::mostrar_para_efecto(self.hwnd);
             marcar("inicio_efecto");
             let fallo = self.gpu.as_ref().is_some_and(|g| g.iniciar_vuelo().is_err());
-            ventana::mostrar(self.hwnd);
+            ventana::activar(self.hwnd);
             let fondo = self.fondo();
             if fallo || self.gpu.as_ref().is_some_and(|g| g.esperar_vuelo().is_err()) {
                 self.perder_gpu();

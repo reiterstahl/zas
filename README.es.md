@@ -9,9 +9,9 @@
 
 Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto aparezca *ya*.
 
-**[⬇ Descargar Zas 1.3.0 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.3.0/Instalar-Zas-1.3.0.exe)**
+**[⬇ Descargar Zas 1.3.1 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.3.1/Instalar-Zas-1.3.1.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.3.0/Zas-portable-1.3.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.3.1/Zas-portable-1.3.1.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
@@ -164,7 +164,7 @@ Corridas anteriores, en la PC de escritorio: Zas 1.2.0 con las [opciones de fáb
 
 ## Estado
 
-**Estable:** versión 1.3.0. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
+**Estable:** versión 1.3.1. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
 
 El visor y el instalador siguen el idioma de Windows: español, o inglés para cualquier otro. También se elige desde el menú.
 
@@ -172,11 +172,11 @@ El visor y el instalador siguen el idioma de Windows: español, o inglés para c
 
 Necesita Windows 10 o posterior, de 64 bits.
 
-1. Descargá `Instalar-Zas-1.3.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
+1. Descargá `Instalar-Zas-1.3.1.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
-El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.3.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
+El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.3.1.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
 ### HEIC y AVIF
 
@@ -231,7 +231,7 @@ De fábrica viene la combinación más rápida. La transparencia y el efecto de 
 
 ## Cómo lo probamos
 
-De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el visor. Por esto pasó Zas, hasta la versión 1.3.0:
+De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el visor. Por esto pasó Zas, hasta la versión 1.3.1:
 
 | Prueba | Qué comprueba | Resultado |
 |---|---|---|
@@ -240,7 +240,7 @@ De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el v
 | JPEG en paralelo | Cada franja decodificada en varios núcleos contra la misma foto decodificada de corrido | Idénticas, píxel por píxel |
 | Windows real | Instala, abre, amplía, gira, mueve la ventana y desinstala, como lo haría una persona, en Windows Server. HEIC, AVIF, perfiles de color y animaciones, también en Windows 11 | Pasa |
 | Parpadeo | Mira la pantalla durante 48 aperturas, con cada fondo y efecto, y con una tarjeta gráfica lenta | Sin parpadeos |
-| Velocidad | La 1.3.0 contra la versión anterior, desde que se lanza hasta que la foto está en pantalla | Las fotos verticales de celular son más rápidas, y también los PNG y WebP en la laptop de gama de entrada. El resto tarda más o menos lo mismo |
+| Velocidad | La 1.3.1 contra la 1.3.0, en máquinas virtuales de GitHub, desde que se lanza hasta que la foto está en pantalla | Con el efecto de apertura, la foto empieza a verse un 10 % antes. Sin él, tarda más o menos lo mismo |
 
 La prueba con archivos al azar se repite todas las semanas. Está todo en este repositorio: en [Compilar](#compilar) se explica cómo repetirla.
 

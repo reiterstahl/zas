@@ -7,11 +7,74 @@ publish.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 zas-nucleo = { path = "../nucleo" }
-dispatch2 = "0.3"
+dispatch2 = { version = "0.3", default-features = false, features = ["alloc", "std", "objc2"] }
 libc = "0.2"
 objc2 = "0.6"
-objc2-app-kit = "0.3"
-objc2-core-foundation = "0.3"
-objc2-core-graphics = "0.3"
-objc2-foundation = "0.3"
-objc2-quartz-core = "0.3"
+# Solo lo que se usa: con lo que traen por defecto, macOS cargaría CloudKit, CoreData y otras
+# bibliotecas en cada arranque.
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSAppearance",
+    "NSAttributedString",
+    "NSApplication",
+    "NSCell",
+    "NSColor",
+    "NSEvent",
+    "NSFont",
+    "NSGraphics",
+    "NSMenu",
+    "NSMenuItem",
+    "NSOpenPanel",
+    "NSPanel",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSSavePanel",
+    "NSScreen",
+    "NSStringDrawing",
+    "NSView",
+    "NSWindow",
+    "NSWindowRestoration",
+    "NSWorkspace",
+    "block2",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+    "objc2-quartz-core",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFData", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+    "std",
+    "CGColor",
+    "CGColorSpace",
+    "CGDataProvider",
+    "CGDirectDisplay",
+    "CGError",
+    "CGEvent",
+    "CGEventTypes",
+    "CGImage",
+    "CGRemoteOperation",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSAttributedString",
+    "NSDictionary",
+    "NSError",
+    "NSEnumerator",
+    "NSGeometry",
+    "NSLocale",
+    "NSNotification",
+    "NSObject",
+    "NSString",
+    "NSURL",
+    "NSUserDefaults",
+    "objc2-core-foundation",
+] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = [
+    "std",
+    "CALayer",
+    "CAMediaTiming",
+    "CATextLayer",
+    "CATransaction",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+] }

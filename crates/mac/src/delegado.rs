@@ -63,6 +63,7 @@ define_class!(
 
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn arranco(&self, _: &NSNotification) {
+            con_app(|a| a.marcar("arrancada"));
             // Nadie pidió una foto: la bienvenida va siempre en ventana.
             if con_app(|a| a.en_bienvenida()) == Some(true) {
                 if let Some(v) = con_app(|a| a.ventana.clone()) {

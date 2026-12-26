@@ -1,0 +1,65 @@
+# Para acelerar el arranque en Mac: la rama contra mac/fase-0, en la misma Mac y por turnos, y un
+# perfil de lo que hace el sistema mientras Zas abre.
+name: Arranque en Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: ["arranque/**"]
+    paths-ignore: ["docs/**", "**.md"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  comparar:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ matrix.mac }}-arranque-${{ hashFiles('Cargo.lock', 'crates/mac/Cargo.toml') }}
+          restore-keys: ${{ matrix.mac }}-arranque-
+      - name: Compilar las dos versiones
+        run: |
+          git worktree add -q ../antes origin/mac/fase-0
+          mkdir -p target && ln -s "$PWD/target" ../antes/target
+          (cd ../antes && tools/mac/empaquetar.sh)
+          mkdir -p antes && mv ../antes/dist/Zas.app antes/Zas.app
+          # Con el mismo identificador, macOS las tomaría por la misma aplicación.
+          plutil -replace CFBundleIdentifier -string com.centeran.zas.antes antes/Zas.app/Contents/Info.plist
+          codesign --force --sign - antes/Zas.app
+          tools/mac/empaquetar.sh
+          cargo run --release -q -p medidor -- muestras
+          otool -L dist/Zas.app/Contents/MacOS/Zas
+      - name: Medir
+        run: |
+          target/release/medir-mac 15 medir "Zas=$PWD/dist/Zas.app" "Zas antes=$PWD/antes/Zas.app" muestras/zas-24mp.jpg
+          cat medir/resumen.md >>"$GITHUB_STEP_SUMMARY"
+      - name: Perfil del arranque
+        run: |
+          for i in 1 2 3; do
+            sudo sample Zas 2 1 -wait -mayDie -f "medir/perfil-$i.txt" >/dev/null 2>&1 &
+            sleep 2
+            open -a "$PWD/dist/Zas.app" muestras/zas-24mp.jpg
+            wait || true
+            pkill -x Zas || true
+            sleep 1
+          done
+          sudo chmod -R a+r medir; ls -la medir
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.mac }}
+          path: medir/
+          retention-days: 7

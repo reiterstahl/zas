@@ -10,6 +10,8 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+mod webp;
+
 /// Por qué no se pudo abrir una foto. El texto lo pone cada interfaz, en su idioma.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -193,7 +195,8 @@ type Decodificada = (Mapa, (usize, usize), Orientacion, Option<Vec<u8>>);
 /// la extensión.
 fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Decodificada, Error> {
     use image::ImageFormat::{Bmp, Gif, Png, WebP};
-    if !matches!(image::guess_format(datos), Ok(Png | WebP | Gif | Bmp)) {
+    let formato = image::guess_format(datos).ok();
+    if !matches!(formato, Some(Png | WebP | Gif | Bmp)) {
         let mut mapa = SISTEMA.get().ok_or(Error::Danada)?(datos, permiso)?;
         let original = (mapa.ancho, mapa.alto);
         let icc = icc_de_heif(datos);
@@ -221,6 +224,12 @@ fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Deco
     // Lo que no es RGBA de 8 bits se copia para convertirlo.
     let copia = if d.color_type() == ColorType::Rgba8 { 0 } else { original.0 * original.1 * 4 };
     reservar(permiso, d.total_bytes() as usize + copia, original)?;
+    if formato == Some(WebP)
+        && d.color_type() == ColorType::Rgb8
+        && let Some(mapa) = webp::decodificar(datos, original, permiso)?
+    {
+        return Ok((mapa, original, orientacion, icc));
+    }
     let imagen = DynamicImage::from_decoder(d).map_err(error)?;
     let (mut mapa, opaca) = a_mapa(imagen.into_rgba8());
     let icc = if opaca { icc } else { apoyar_con_perfil(&mut mapa, fondo, icc) };

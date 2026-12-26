@@ -72,13 +72,11 @@ pub fn llego() {
 }
 
 pub fn pintar(p: Parte) {
-    llego();
-    let a = tomar();
-    if a.veces == 0 {
+    if !LLEGO.swap(true, Ordering::Relaxed) {
         marcar("parte");
     }
     let mut a = HAY_LUGAR
-        .wait_while(a, |a| matches!(a.lugar, Lugar::Falta))
+        .wait_while(tomar(), |a| matches!(a.lugar, Lugar::Falta))
         .unwrap_or_else(|e| e.into_inner());
     let Lugar::Ventana(hwnd, tamano) = a.lugar else { return };
     if p.ancho > tamano.0 || p.alto > tamano.1 {

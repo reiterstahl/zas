@@ -783,7 +783,9 @@ pub fn mostrar_tapada(hwnd: HWND) -> bool {
 /// Lo que haya pintado aparece de una vez.
 pub fn destapar(hwnd: HWND) {
     unsafe { _ = ValidateRect(Some(hwnd), None) };
+    marcar("validada");
     tapar(hwnd, false);
+    marcar("destapada");
     unsafe { _ = SetForegroundWindow(hwnd) };
 }
 

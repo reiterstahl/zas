@@ -15,6 +15,9 @@ use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, e
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 pub const PACIENCIA: Duration = Duration::from_millis(150);
+/// Hasta entonces, la primera foto tiene todo el procesador: en un equipo de dos núcleos, preparar lo
+/// demás la demora más de lo que tarda en hacer falta.
+const EXCLUSIVA: Duration = Duration::from_millis(850);
 /// Con el efecto encendido hay algo por ver al final: conviene aguantar un poco más.
 const PACIENCIA_CON_EFECTO: Duration = Duration::from_millis(400);
 /// Cuánto puede hacer esperar la GPU a una foto lista, si hace falta para el efecto.
@@ -113,6 +116,8 @@ pub struct App {
     tamano: (usize, usize),
     gpu: Option<Gpu>,
     gpu_pedida: bool,
+    /// Ya se encargó todo lo que podía esperar a la primera foto.
+    preparado: bool,
     fallos_gpu: u32,
     /// Ya se esperó bastante a la GPU: la foto se muestra sin ella.
     sin_esperar: bool,
@@ -165,6 +170,7 @@ impl App {
             aviso_pendiente: false,
             transparente: false,
             por_vaciar: true,
+            preparado: false,
             rotulo: None,
             bienvenida: None,
             visible: false,
@@ -593,6 +599,7 @@ impl App {
                 self.aviso_pendiente = true;
                 self.avisar_espera();
             }
+            ventana::T_ESPERA if self.visible => self.preparar_lo_demas(),
             ventana::T_GPU if !self.visible => {
                 self.sin_esperar = true;
                 self.avisar_espera();
@@ -613,7 +620,9 @@ impl App {
             return;
         }
         self.mostrar_ventana();
-        self.preparar_lo_demas();
+        // Con esto ya se puede pasar a otra, si esta tarda demasiado.
+        self.leer_carpeta();
+        ventana::temporizar(self.hwnd, ventana::T_ESPERA, EXCLUSIVA - PACIENCIA);
     }
 
     /// `true` si la ventana todavía no se puede mostrar traslúcida, pero falta poco para eso.
@@ -633,7 +642,9 @@ impl App {
     fn presentar(&mut self) {
         if self.visible {
             self.pintar();
-            self.terminar_medicion();
+            if !self.terminar_medicion() && (self.mostrada.is_some() || self.error.is_some()) {
+                self.preparar_lo_demas();
+            }
             return;
         }
         if self.mostrada.is_none() && self.error.is_none() {
@@ -757,6 +768,7 @@ impl App {
                 && let Some(m) = mapa
             {
                 gdi::pintar_barras(self.hwnd, self.tamano, (m.ancho, m.alto), self.fondo().0);
+                marcar("barras");
             } else {
                 self.pintar();
             }
@@ -777,8 +789,13 @@ impl App {
 
     /// Todo lo que puede esperar a que la primera foto esté en pantalla.
     fn preparar_lo_demas(&mut self) {
+        if std::mem::replace(&mut self.preparado, true) {
+            return;
+        }
         self.pedir_gpu();
-        self.leer_carpeta();
+        if !self.carpeta_leida {
+            self.leer_carpeta();
+        }
         self.cargador.adelantar_vecinas();
         dinamico::aceptar_arrastre(self.hwnd);
         if self.galeria.is_some() && preferencias::estrenar() {

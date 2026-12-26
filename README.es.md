@@ -9,9 +9,9 @@
 
 Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto aparezca *ya*.
 
-**[⬇ Descargar Zas 1.2.0 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.2.0/Instalar-Zas-1.2.0.exe)**
+**[⬇ Descargar Zas 1.3.0 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.3.0/Instalar-Zas-1.3.0.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.2.0/Zas-portable-1.2.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.3.0/Zas-portable-1.3.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
@@ -39,8 +39,9 @@ Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Me
 
 | Visor | 12 MP | 24 MP | 45 MP |
 |---|---:|---:|---:|
-| **Zas 1.2.0** | **42** | **42** | **46** |
-| Zas 1.2.0, con efecto de apertura | 97 | 96 | 98 |
+| **Zas 1.2.0**, tanda de la mañana | **42** | **42** | **46** |
+| Zas 1.3.0, tanda de la tarde | 45 | 48 | 48 |
+| Zas 1.3.0, con efecto de apertura | 97 | 100 | 99 |
 | Zas 1.0.0 | 54 | 64 | 63 |
 | Zas 1.0.0, con fondo traslúcido | 87 | 83 | 84 |
 | Zas 1.0.0, con efecto de apertura | 100 | 101 | 102 |
@@ -73,39 +74,70 @@ Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Me
 | FastStone 8.5 | 499 | 743 | 728 |
 | Fotos de Windows 2608.1401.21.0 | 1066 | 1059 | 1058 |
 
-Medido en Windows 11: Zas 1.2.0, el 26 de diciembre de 2026; todo lo demás, el día anterior. Cada número es la mediana de 20 aperturas (14 en Zas 1.2.0) de un JPEG que ya estaba en la caché de archivos de Windows; la primera apertura de cada visor no se cuenta. Ninguna de las 2.601 aperturas falló, contando las de abajo.
+**Laptop de gama de entrada:** Core i3-4030U de 2014 con dos núcleos, 8 GB de memoria, 1366×768 a 60 Hz, enchufada
+
+| Visor | 12 MP | 24 MP | 45 MP | 12 MP, vertical de celular |
+|---|---:|---:|---:|---:|
+| **Zas 1.3.0** | **139** | **188** | **337** | **128** |
+| Zas 1.3.0, con fondo traslúcido | 154 | 227 | 379 | 150 |
+| Zas 1.3.0, con efecto de apertura | 194 | 246 | 339 | 170 |
+| QuickView 6.59.2.1 | 279 | 595 | 553 | 278 |
+| JPEGView 1.3.46 | 366 | 595 | 1034 | 367 |
+| FastStone 8.5 | 615 | 724 | 1147 | 696 |
+| XnView MP 1.12.4 | 638 | 762 | 1100 | 868 |
+| Honeyview 5.53 | 586 | 804 | 954 | 601 |
+| ImageGlass 10.1.0.1221 | 923 | 948 | 877 | 868 |
+| qView 7.1 | 651 | 1009 | 1542 | 693 |
+| nomacs 3.22.6 | 780 | 1073 | 1634 | 826 |
+| Fotos de Windows 2026.11120.10001.0 | 1498 | 1507 | 1566 | 1528 |
+| ImageGlass 8.7.10.26 | 3114 | 3924 | 5190 | 3346 |
+
+Las dos primeras tienen Windows 11, y la tercera, Windows 10. Zas 1.2.0, Zas 1.3.0 y toda la tabla de la laptop de gama de entrada se midieron el 26 de diciembre de 2026; todo lo demás, el día anterior. Cada número es la mediana de entre 10 y 35 aperturas de un JPEG que ya estaba en la caché de archivos de Windows; la primera apertura de cada visor no se cuenta. Ninguna de las 4.445 aperturas falló, contando las de abajo.
 
 ### Otros formatos
 
-La misma PC de escritorio, tres versiones de Zas, con las opciones de fábrica:
+Otra vez la PC de escritorio, con tres versiones de Zas que se turnan y las opciones de fábrica:
 
-| Foto | Zas 1.0.0 | Zas 1.1.0 | Zas 1.2.0 |
+| Foto | Zas 1.0.0 | Zas 1.2.0 | Zas 1.3.0 |
 |---|---:|---:|---:|
-| JPEG progresivo, 12 MP | 139 | 144 | **58** |
-| JPEG progresivo, 24 MP | 236 | 254 | **84** |
-| JPEG progresivo, 45 MP | 417 | 435 | **130** |
-| PNG, 12 MP | 100 | 97 | **83** |
-| PNG, 24 MP | 162 | 163 | **135** |
-| WebP, 12 MP | 302 | 317 | **147** |
-| WebP, 24 MP | 610 | 611 | **276** |
+| JPEG vertical de celular, 12 MP | 63 | 50 | **40** |
+| JPEG progresivo, 12 MP | 145 | 58 | **58** |
+| JPEG progresivo, 24 MP | 235 | 85 | **84** |
+| JPEG progresivo, 45 MP | 390 | 132 | **131** |
+| PNG, 12 MP | 106 | 84 | **80** |
+| PNG, 24 MP | 173 | 136 | **133** |
+| WebP, 12 MP | 279 | 149 | **149** |
+| WebP, 24 MP | 536 | 273 | **263** |
+
+La laptop de gama de entrada es la que más gana con las fotos pesadas. Dos versiones por turnos, mediana de 24 aperturas:
+
+| Foto | Zas 1.2.0 | Zas 1.3.0 |
+|---|---:|---:|
+| JPEG, 45 MP | 392 | **310** |
+| WebP, 12 MP | 626 | **467** |
+| JPEG progresivo, 12 MP | 262 | **255** |
+
+Ahí, la 1.3.0 era una compilación de prueba del mismo código que se publicó.
 
 Los otros visores todavía no se midieron con estos formatos.
 
-Todas las mediciones: Zas 1.2.0 en la PC de escritorio, con las [opciones de fábrica](docs/resultados/2026-12-26-zas-1.2.0-ryzen-9900x.csv) y con el [efecto de apertura](docs/resultados/2026-12-26-zas-1.2.0-ryzen-9900x-efecto.csv) · Todos los visores: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h.csv) · Imagen definitiva y memoria: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x-detalle.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h-detalle.csv) · [Cómo se mide](docs/medicion.es.md)
+Todas las mediciones: Zas 1.3.0 en la PC de escritorio, con las [opciones de fábrica](docs/resultados/2026-12-26-zas-1.3.0-ryzen-9900x.csv), la [repetición](docs/resultados/2026-12-26-zas-1.3.0-ryzen-9900x-repeticion.csv) y con el [efecto de apertura](docs/resultados/2026-12-26-zas-1.3.0-ryzen-9900x-efecto.csv) · Todos los visores: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x.csv), [laptop de 2020](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h.csv) y [laptop de gama de entrada](docs/resultados/2026-12-26-zas-1.3.0-i3-4030u.csv) · Versiones de Zas en la laptop de gama de entrada: [opciones de fábrica](docs/resultados/2026-12-26-zas-1.3.0-i3-4030u-versiones.csv) · Imagen definitiva y memoria: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x-detalle.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h-detalle.csv) · [Cómo se mide](docs/medicion.es.md)
 
 **Para leerlos con cuidado:**
 
-- Son dos PC y diez visores más. Hay otros visores, y muchas otras computadoras.
-- Zas 1.2.0 no se midió en la misma tanda que los otros visores. Zas 1.0.0 estuvo en las dos, y sus tiempos coincidieron con menos de 5 ms de diferencia. En la laptop, la 1.2.0 todavía no se midió.
-- El efecto de apertura tiene un costo: en la laptop, JPEGView muestra la foto de 12 MP antes que Zas con el efecto activado.
-- Con el efecto de apertura, el tiempo termina cuando la foto ya es lo bastante grande para reconocerla, mientras todavía crece. El efecto termina unos 0,3 segundos después de lanzar Zas en la PC de escritorio y 0,4 en la laptop.
+- Son tres PC y once visores más, diez en cada una. Hay otros visores, y muchas otras computadoras.
+- La 1.3.0 no es más lenta que la 1.2.0: medidas por turnos esa tarde, las dos tardaron 48 ms con la foto de 24 MP. La que estaba más lenta que a la mañana era la PC de escritorio, y todavía no sabemos por qué. Vamos a repetir la prueba con esa PC sin hacer nada más.
+- En la PC de escritorio, ninguna de las dos se midió en la misma tanda que los otros visores. Zas 1.0.0 estuvo en las tres: frente a la primera, coincidió con menos de 5 ms de diferencia a la mañana y tardó entre 6 y 9 ms más a la tarde. En la laptop de 2020, la 1.3.0 todavía no se midió.
+- La apertura más rápida de la 1.3.0 tardó 38 ms, con la foto vertical de 12 MP en la PC de escritorio. Las tablas muestran la mediana, que es lo que podés esperar.
+- El efecto de apertura tiene un costo: en la laptop de 2020, JPEGView muestra la foto de 12 MP antes que Zas con el efecto activado.
+- Con el efecto de apertura, el tiempo termina cuando la foto ya es lo bastante grande para reconocerla, mientras todavía crece. El efecto termina unos 0,3 segundos después de lanzar Zas en la PC de escritorio y 0,4 en la laptop de 2020.
 - Zas no es el que menos memoria usa: la 1.0.0 llega a entre 190 y 330 MB con estas fotos. Honeyview no pasa de 40 MB.
 - Todos los programas arrancan de cero, también Fotos de Windows, que puede abrir más rápido si Windows ya la tiene en memoria.
 - La PC de escritorio usa MacType y Windhawk, que se cargan dentro de otros programas, Zas incluido, y pueden sumarles algo de tiempo. También tenía abierta una máquina virtual sin actividad.
-- La laptop además tenía instalado ImageGlass 9.5. Fue más lento que el 10.1, así que la tabla muestra el 10.1; los dos están en el archivo.
+- La laptop de 2020 además tenía instalado ImageGlass 9.5. Fue más lento que el 10.1, así que la tabla muestra el 10.1; los dos están en el archivo.
 - Nosotros hacemos Zas y nosotros hicimos la prueba. El medidor viene con la versión portable, así que podés comprobarlo en tu PC.
 
-Corridas anteriores, en la PC de escritorio: [Zas 0.4.3](docs/resultados/2026-12-24-zas-0.4.3.csv), [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) y [Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv). En la de la 0.4.1, ASUS GPU Tweak III se cargaba dentro de todos los visores y alargó todos los tiempos.
+Corridas anteriores, en la PC de escritorio: Zas 1.2.0 con las [opciones de fábrica](docs/resultados/2026-12-26-zas-1.2.0-ryzen-9900x.csv) y con el [efecto de apertura](docs/resultados/2026-12-26-zas-1.2.0-ryzen-9900x-efecto.csv), [Zas 0.4.3](docs/resultados/2026-12-24-zas-0.4.3.csv), [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) y [Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv). En la de la 0.4.1, ASUS GPU Tweak III se cargaba dentro de todos los visores y alargó todos los tiempos.
 
 ## La consigna
 
@@ -132,7 +164,7 @@ Corridas anteriores, en la PC de escritorio: [Zas 0.4.3](docs/resultados/2026-12
 
 ## Estado
 
-**Estable:** versión 1.2.0. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
+**Estable:** versión 1.3.0. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues).
 
 El visor y el instalador siguen el idioma de Windows: español, o inglés para cualquier otro. También se elige desde el menú.
 
@@ -140,11 +172,11 @@ El visor y el instalador siguen el idioma de Windows: español, o inglés para c
 
 Necesita Windows 10 o posterior, de 64 bits.
 
-1. Descargá `Instalar-Zas-1.2.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
+1. Descargá `Instalar-Zas-1.3.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
-El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.2.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
+El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.3.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
 ### HEIC y AVIF
 
@@ -194,12 +226,12 @@ De fábrica viene la combinación más rápida. La transparencia y el efecto de 
 2. **Decodifica un mismo JPEG con todos los núcleos.** El formato es una sola tira, sin marcas para saltar. Zas encuentra en paralelo dónde empieza cada franja y las decodifica todas a la vez. El resultado es idéntico, píxel por píxel, al de leerlo en orden. Los JPEG progresivos guardan la foto en unas diez pasadas; Zas las decodifica todas a la vez, cada una unas filas detrás de la que necesita.
 3. **Todo empieza a la vez.** La foto ya se está decodificando mientras se crea la ventana.
 4. **El primer cuadro no espera a la tarjeta gráfica.** Con las opciones de fábrica se pinta con GDI. Con transparencia o con el efecto, empieza con WARP, el motor por software que trae Windows, que está listo mucho antes. La GPU se prepara con la foto ya a la vista y después toma la posta.
-5. **La siguiente ya está lista.** Las vecinas se decodifican en segundo plano, en hilos que nunca demoran a la actual.
+5. **La primera foto va primero.** La tarjeta gráfica y las fotos vecinas esperan a que esté en pantalla, así una foto pesada tiene todo el procesador. Después, las vecinas se decodifican en segundo plano, y la siguiente ya está lista.
 6. **Las bibliotecas se cargan al usarlas.** Direct3D, Direct2D y DirectWrite no se cargan al arrancar.
 
 ## Cómo lo probamos
 
-De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el visor. Por esto pasó Zas, hasta la versión 1.2.0:
+De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el visor. Por esto pasó Zas, hasta la versión 1.3.0:
 
 | Prueba | Qué comprueba | Resultado |
 |---|---|---|
@@ -208,7 +240,7 @@ De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el v
 | JPEG en paralelo | Cada franja decodificada en varios núcleos contra la misma foto decodificada de corrido | Idénticas, píxel por píxel |
 | Windows real | Instala, abre, amplía, gira, mueve la ventana y desinstala, como lo haría una persona, en Windows Server. HEIC, AVIF, perfiles de color y animaciones, también en Windows 11 | Pasa |
 | Parpadeo | Mira la pantalla durante 48 aperturas, con cada fondo y efecto, y con una tarjeta gráfica lenta | Sin parpadeos |
-| Velocidad | La 1.2.0 contra la versión anterior, desde que se lanza hasta que la foto está en pantalla | Los JPEG progresivos, PNG y WebP son más rápidos. Los JPEG comunes tardan lo mismo que en la 1.1.0 |
+| Velocidad | La 1.3.0 contra la versión anterior, desde que se lanza hasta que la foto está en pantalla | Las fotos verticales de celular son más rápidas, y también las pesadas en equipos modestos. El resto tarda lo mismo |
 
 La prueba con archivos al azar se repite todas las semanas. Está todo en este repositorio: en [Compilar](#compilar) se explica cómo repetirla.
 

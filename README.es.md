@@ -92,7 +92,7 @@ Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Me
 | Fotos de Windows 2026.11120.10001.0 | 1498 | 1507 | 1566 | 1528 |
 | ImageGlass 8.7.10.26 | 3114 | 3924 | 5190 | 3346 |
 
-Las dos primeras tienen Windows 11, y la tercera, Windows 10. Zas 1.2.0, Zas 1.3.0 y toda la tabla de la laptop de gama de entrada se midieron el 26 de diciembre de 2026; todo lo demás, el día anterior. Cada número es la mediana de entre 10 y 35 aperturas de un JPEG que ya estaba en la caché de archivos de Windows; la primera apertura de cada visor no se cuenta. Ninguna de las 4.445 aperturas falló, contando las de abajo.
+Las dos primeras tienen Windows 11, y la tercera, Windows 10. Zas 1.2.0, Zas 1.3.0 y toda la tabla de la laptop de gama de entrada se midieron el 26 de diciembre de 2026; todo lo demás, el día anterior. Cada número es la mediana de entre 10 y 35 aperturas de un JPEG que ya estaba en la caché de archivos de Windows; la primera apertura de cada visor no se cuenta. Ninguna de las 4.610 aperturas falló, contando las de abajo.
 
 ### Otros formatos
 
@@ -109,15 +109,15 @@ Otra vez la PC de escritorio, con tres versiones de Zas que se turnan y las opci
 | WebP, 12 MP | 279 | 149 | **149** |
 | WebP, 24 MP | 536 | 273 | **263** |
 
-La laptop de gama de entrada es la que más gana con las fotos pesadas. Dos versiones por turnos, mediana de 24 aperturas:
+Lo mismo en la laptop de gama de entrada, mediana de 14 aperturas:
 
-| Foto | Zas 1.2.0 | Zas 1.3.0 |
-|---|---:|---:|
-| JPEG, 45 MP | 392 | **310** |
-| WebP, 12 MP | 626 | **467** |
-| JPEG progresivo, 12 MP | 262 | **255** |
-
-Ahí, la 1.3.0 era una compilación de prueba del mismo código que se publicó.
+| Foto | Zas 1.0.0 | Zas 1.2.0 | Zas 1.3.0 |
+|---|---:|---:|---:|
+| JPEG vertical de celular, 12 MP | 160 | 145 | **125** |
+| JPEG progresivo, 12 MP | 494 | 255 | **256** |
+| PNG, 12 MP | 471 | 329 | **276** |
+| WebP, 12 MP | 1322 | 620 | **475** |
+| JPEG, 45 MP | 350 | 314 | **318** |
 
 Los otros visores todavía no se midieron con estos formatos.
 
@@ -240,7 +240,7 @@ De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el v
 | JPEG en paralelo | Cada franja decodificada en varios núcleos contra la misma foto decodificada de corrido | Idénticas, píxel por píxel |
 | Windows real | Instala, abre, amplía, gira, mueve la ventana y desinstala, como lo haría una persona, en Windows Server. HEIC, AVIF, perfiles de color y animaciones, también en Windows 11 | Pasa |
 | Parpadeo | Mira la pantalla durante 48 aperturas, con cada fondo y efecto, y con una tarjeta gráfica lenta | Sin parpadeos |
-| Velocidad | La 1.3.0 contra la versión anterior, desde que se lanza hasta que la foto está en pantalla | Las fotos verticales de celular son más rápidas, y también las pesadas en equipos modestos. El resto tarda lo mismo |
+| Velocidad | La 1.3.0 contra la versión anterior, desde que se lanza hasta que la foto está en pantalla | Las fotos verticales de celular son más rápidas, y también los PNG y WebP en la laptop de gama de entrada. El resto tarda más o menos lo mismo |
 
 La prueba con archivos al azar se repite todas las semanas. Está todo en este repositorio: en [Compilar](#compilar) se explica cómo repetirla.
 

@@ -92,7 +92,7 @@ Milliseconds from launching the viewer until the photo is on screen. Lower is be
 | Windows Photos 2026.11120.10001.0 | 1498 | 1507 | 1566 | 1528 |
 | ImageGlass 8.7.10.26 | 3114 | 3924 | 5190 | 3346 |
 
-The first two run Windows 11, and the third one Windows 10. Zas 1.2.0, Zas 1.3.0 and the whole entry-level laptop table were measured on December 26, 2026, and everything else the day before. Each number is the median of 10 to 35 openings of a JPEG already in the Windows file cache; the first opening of each viewer is left out. None of the 4,445 openings failed, counting the ones below.
+The first two run Windows 11, and the third one Windows 10. Zas 1.2.0, Zas 1.3.0 and the whole entry-level laptop table were measured on December 26, 2026, and everything else the day before. Each number is the median of 10 to 35 openings of a JPEG already in the Windows file cache; the first opening of each viewer is left out. None of the 4,610 openings failed, counting the ones below.
 
 ### Other formats
 
@@ -109,15 +109,15 @@ The desktop again, with three versions of Zas taking turns and the default optio
 | WebP, 12 MP | 279 | 149 | **149** |
 | WebP, 24 MP | 536 | 273 | **263** |
 
-The entry-level laptop gains the most with heavy photos. Two versions taking turns, median of 24 openings:
+The same on the entry-level laptop, median of 14 openings:
 
-| Photo | Zas 1.2.0 | Zas 1.3.0 |
-|---|---:|---:|
-| JPEG, 45 MP | 392 | **310** |
-| WebP, 12 MP | 626 | **467** |
-| Progressive JPEG, 12 MP | 262 | **255** |
-
-There, 1.3.0 was a test build of the same code that was released.
+| Photo | Zas 1.0.0 | Zas 1.2.0 | Zas 1.3.0 |
+|---|---:|---:|---:|
+| JPEG from an upright phone, 12 MP | 160 | 145 | **125** |
+| Progressive JPEG, 12 MP | 494 | 255 | **256** |
+| PNG, 12 MP | 471 | 329 | **276** |
+| WebP, 12 MP | 1322 | 620 | **475** |
+| JPEG, 45 MP | 350 | 314 | **318** |
 
 The other viewers have not been measured with these formats yet.
 
@@ -240,7 +240,7 @@ Being fast is worth nothing if a photo looks wrong or a damaged file closes the 
 | Parallel JPEG | Every strip and every progressive pass decoded on several cores, against the same photo decoded in order | Identical, pixel by pixel |
 | Real Windows | Installs, opens, zooms, rotates, moves the window and uninstalls, like a person would, on Windows Server. HEIC, AVIF, color profiles and animations, also on Windows 11 | Passes |
 | Flicker | Watches the screen during 48 openings, with every background and effect, and with a slow graphics card | No flicker |
-| Speed | 1.3.0 against the previous version, from launch to photo on screen | Phone photos taken upright are faster, and so are heavy photos on modest PCs. The rest take the same |
+| Speed | 1.3.0 against the previous version, from launch to photo on screen | Phone photos taken upright are faster, and so are PNG and WebP on the entry-level laptop. The rest take about the same |
 
 The random-file test runs again every week. Everything is in this repository: see [Build](#build) to repeat it.
 

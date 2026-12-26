@@ -128,30 +128,48 @@ pub fn icc_de_jpeg(jpeg: &[u8]) -> Option<Vec<u8>> {
     (!icc.is_empty()).then_some(icc)
 }
 
+type Caja<'a> = (&'a [u8], &'a [u8]);
+
+/// Recorre las cajas de un HEIC o un AVIF: un largo de 4 bytes, un tipo de 4 y el contenido, que
+/// puede tener más cajas. `Err` con el tipo de la primera que no está entera.
+fn cajas(mut d: &[u8]) -> impl Iterator<Item = Result<Caja<'_>, &[u8]>> {
+    std::iter::from_fn(move || {
+        let largo = u32::from_be_bytes(d.get(..4)?.try_into().ok()?) as usize;
+        let tipo = d.get(4..8)?;
+        // 0 es «hasta el final», y 1, un largo de 8 bytes que solo usan los datos de la imagen.
+        let entera = match largo {
+            0 => Some(8..d.len()),
+            1 => d
+                .get(8..16)
+                .and_then(|l| u64::from_be_bytes(l.try_into().ok()?).try_into().ok())
+                .map(|hasta| 16..hasta),
+            _ => Some(8..largo),
+        };
+        let Some((hasta, contenido)) = entera.and_then(|r| Some((r.end, d.get(r)?))) else {
+            d = &[];
+            return Some(Err(tipo));
+        };
+        d = &d[hasta..];
+        Some(Ok((tipo, contenido)))
+    })
+}
+
 /// El perfil de un HEIC o un AVIF. Windows no lo entrega, aunque esté.
 pub fn icc_de_heif(datos: &[u8]) -> Option<Vec<u8>> {
-    // Son cajas dentro de cajas: un largo de 4 bytes, un tipo de 4 y el contenido.
-    fn cajas(mut d: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
-        std::iter::from_fn(move || {
-            let largo = u32::from_be_bytes(d.get(..4)?.try_into().ok()?) as usize;
-            // 0 es «hasta el final», y 1, un largo de 8 bytes que solo usan los datos de la imagen.
-            let (desde, hasta) = match largo {
-                0 => (8, d.len()),
-                1 => (16, u64::from_be_bytes(d.get(8..16)?.try_into().ok()?).try_into().ok()?),
-                _ => (8, largo),
-            };
-            let (tipo, contenido) = (d.get(4..8)?, d.get(desde..hasta)?);
-            d = &d[hasta..];
-            Some((tipo, contenido))
-        })
-    }
-    let dentro = |d, tipo: &[u8]| cajas(d).find(|c| c.0 == tipo).map(|c| c.1);
+    let dentro = |d, tipo: &[u8]| cajas(d).flatten().find(|c| c.0 == tipo).map(|c| c.1);
     let meta = dentro(datos, b"meta")?.get(4..)?; // la versión y las marcas
     let propiedades = dentro(dentro(meta, b"iprp")?, b"ipco")?;
     cajas(propiedades)
+        .flatten()
         .filter(|c| c.0 == b"colr")
         .find_map(|(_, c)| c.strip_prefix(b"prof").or_else(|| c.strip_prefix(b"rICC")))
         .map(<[u8]>::to_vec)
+}
+
+/// Si a un HEIC o un AVIF le falta el final. macOS igual lo da por bueno y pinta negro lo que falta.
+pub fn heif_cortado(datos: &[u8]) -> bool {
+    // Después de la foto puede haber cualquier cosa, y no importa.
+    cajas(datos).any(|c| matches!(c, Err(b"mdat" | b"meta")))
 }
 
 #[cfg(test)]
@@ -207,6 +225,19 @@ mod pruebas {
             }
         }
         assert_eq!(icc_de_heif(include_bytes!("../../../tools/muestras/girada.heic")), None);
+    }
+
+    #[test]
+    fn reconoce_un_heic_cortado() {
+        for d in [
+            &include_bytes!("../../../tools/muestras/girada.heic")[..],
+            include_bytes!("../../../tools/muestras/girada.avif"),
+        ] {
+            assert!(!heif_cortado(d));
+            assert!(heif_cortado(&d[..d.len() - 1]) && heif_cortado(&d[..d.len() / 2]));
+            let con_basura = [d, b"\xFF\xFF\xFF\xFFotra cosa"].concat();
+            assert!(!heif_cortado(&con_basura));
+        }
     }
 
     #[test]

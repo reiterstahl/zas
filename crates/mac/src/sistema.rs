@@ -50,10 +50,6 @@ pub fn abrir(datos: &[u8], formato: Formato, permiso: Permiso) -> Result<DelSist
                 (dibujar(&imagen, &srgb, opaca).ok_or(Error::Danada)?, None)
             }
         };
-        // Un archivo cortado recién se descubre al decodificarlo.
-        if unsafe { fuente.status_at_index(cual) } != CGImageSourceStatus::StatusComplete {
-            return Err(Error::Danada);
-        }
         Ok(DelSistema { mapa, orientacion: orientacion(&fuente, cual), icc, opaca })
     })
 }

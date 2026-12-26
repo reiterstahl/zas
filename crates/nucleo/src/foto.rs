@@ -1,5 +1,5 @@
 use crate::animacion::{paleta_cortada, puede_moverse};
-use crate::color::{Perfil, icc_de_jpeg};
+use crate::color::{Perfil, heif_cortado, icc_de_jpeg};
 use crate::jpeg::{self, Factores, MAX_PIXELES};
 use crate::permiso::{Lector, siempre};
 use crate::{Mapa, Orientacion, Paso, Permiso, encajar, reducir, reservar};
@@ -228,6 +228,9 @@ fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Deco
     if !matches!(formato, Some(Png | WebP | Gif | Bmp)) {
         let abrir = SISTEMA.get().ok_or(Error::Danada)?;
         let formato = Formato::leer(datos).ok_or(Error::Danada)?;
+        if heif_cortado(datos) {
+            return Err(Error::Danada);
+        }
         let DelSistema { mut mapa, orientacion, icc, opaca } = abrir(datos, formato, permiso)?;
         let original = (mapa.ancho, mapa.alto);
         let icc = if opaca { icc } else { apoyar_con_perfil(&mut mapa, fondo, icc) };

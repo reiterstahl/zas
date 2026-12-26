@@ -174,10 +174,11 @@ impl Compuesta {
     }
 
     pub fn iniciar_vuelo(&self) -> Result<()> {
-        unsafe {
-            self.dc.Commit()?;
-            self.dc.WaitForCommitCompletion()
-        }
+        unsafe { self.dc.Commit() }
+    }
+
+    pub fn esperar_vuelo(&self) -> Result<()> {
+        unsafe { self.dc.WaitForCommitCompletion() }
     }
 
     /// Espera solo lo que queda de la animación y deja puesto el dibujo.

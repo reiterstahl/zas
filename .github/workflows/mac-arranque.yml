@@ -42,7 +42,7 @@ jobs:
           tools/mac/empaquetar.sh
           cargo run --release -q -p medidor -- muestras
           mkdir -p muestras/heic
-          for n in 12 24; do sips -s format heic muestras/zas-${n}mp.jpg --out muestras/heic/zas-${n}mp.heic; done
+          for n in 12mp 24mp 12mp-vertical; do sips -s format heic muestras/zas-$n.jpg --out muestras/heic/zas-$n.heic; done
           otool -L dist/Zas.app/Contents/MacOS/Zas
       - name: Medir
         run: |

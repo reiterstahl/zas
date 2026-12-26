@@ -53,7 +53,7 @@ jobs:
         run: |
           cargo run --release -q -p medidor -- muestras
           mkdir -p muestras/heic
-          for n in 12 24; do sips -s format heic muestras/zas-${n}mp.jpg --out muestras/heic/zas-${n}mp.heic; done
+          for n in 12mp 24mp 12mp-vertical; do sips -s format heic muestras/zas-$n.jpg --out muestras/heic/zas-$n.heic; done
       - run: target/release/probar-mac dist/Zas.app muestras usar
       - if: always()
         uses: actions/upload-artifact@v4
@@ -87,7 +87,7 @@ jobs:
         run: |
           cargo run --release -q -p medidor -- muestras
           mkdir -p muestras/heic
-          for n in 12 24; do sips -s format heic muestras/zas-${n}mp.jpg --out muestras/heic/zas-${n}mp.heic; done
+          for n in 12mp 24mp 12mp-vertical; do sips -s format heic muestras/zas-$n.jpg --out muestras/heic/zas-$n.heic; done
           ls -la muestras/heic
           cargo build --release -q -p zas-nucleo --example decodificar
           for f in muestras/*.jpg; do target/release/examples/decodificar "$f" 2560 1440; done

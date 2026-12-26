@@ -140,16 +140,17 @@ mod mac {
             self.tecla(INICIO);
             self.ver("Inicio: la vertical", vertical)?;
             self.clic((ancho * 0.04, centro.1));
-            self.ver_menos("clic fuera de la foto: en ventana", vertical * 0.9)?;
+            let vertical_en_ventana =
+                self.ver_menos("clic fuera de la foto: en ventana", vertical * 0.9)?;
             self.tecla(ESC);
             self.cerrada("Esc: se cierra")?;
 
             self.abrir("zas-24mp.jpg")?;
-            let de_3_2_en_ventana = self.ver_menos("la próxima abre en ventana", de_3_2 * 0.8)?;
+            self.ver_menos("la próxima abre en ventana", de_3_2 * 0.8)?;
             self.abrir("zas-12mp.jpg")?;
             self.ver_menos("otra foto con Zas ya abierto", de_4_3 * 0.8)?;
-            self.abrir("heic/zas-24mp.heic")?;
-            self.ver("HEIC: la de 24 MP", de_3_2_en_ventana)?;
+            self.abrir("heic/zas-12mp-vertical.heic")?;
+            self.ver("HEIC: la vertical, derecha", vertical_en_ventana)?;
             self.tecla(ESC);
             self.cerrada("Esc: se cierra")?;
 
@@ -171,11 +172,30 @@ mod mac {
                 aparecio,
                 &format!("a los {} ms", tardo.as_millis()),
             );
+            if !aparecio {
+                self.investigar();
+            }
             _ = Command::new("pkill")
                 .arg("-f")
                 .arg(format!("{}/Contents/MacOS/", self.app))
                 .status();
             Ok(())
+        }
+
+        /// Qué estaba haciendo Zas y qué anotó macOS sobre él.
+        fn investigar(&self) {
+            let en = |nombre: &str| self.salida.join(nombre);
+            _ = Command::new("sample")
+                .args(["Zas", "1", "-file"])
+                .arg(en("en-que-anda.txt"))
+                .status();
+            let filtro = "process == \"Zas\" OR process CONTAINS \"openAndSavePanel\"";
+            let r = Command::new("log")
+                .args(["show", "--last", "1m", "--style", "compact", "--predicate", filtro])
+                .output();
+            if let Ok(o) = r {
+                _ = std::fs::write(en("registro.txt"), o.stdout);
+            }
         }
 
         fn abrir(&self, foto: &str) -> Result<(), String> {

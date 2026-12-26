@@ -2,7 +2,7 @@
 
 use crate::app::{self, App, con_app};
 use crate::capas::Capas;
-use crate::lienzo::Lienzo;
+use crate::lienzo::{self, Lienzo};
 use crate::menu;
 use crate::tiempos::Tiempos;
 use crate::ventana::{Inicial, Ventana};
@@ -106,6 +106,9 @@ define_class!(
                 NSApplication::sharedApplication(self.mtm()).activateIgnoringOtherApps(true);
             }
             menu::poner_barra(&NSApplication::sharedApplication(self.mtm()));
+            if let Some(l) = con_app(|a| a.ventana.contentView()).flatten() {
+                lienzo::aceptar_archivos(&l);
+            }
         }
 
         #[unsafe(method(applicationDidBecomeActive:))]

@@ -179,10 +179,14 @@ pub fn elegir(hilo: MainThreadMarker) {
     ventana.ceder(true);
     ventana.makeKeyAndOrderFront(None);
     if let Some(ruta) = panel.URL().filter(|_| elegido).and_then(|u| u.path()) {
-        let ruta = std::path::PathBuf::from(ruta.to_string());
-        ventana.setTitle(&NSString::from_str(&nombre(&ruta)));
-        con_app(|a| a.abrir(ruta));
+        abrir(&ventana, &ruta);
     }
+}
+
+pub fn abrir(ventana: &NSWindow, ruta: &NSString) {
+    let ruta = std::path::PathBuf::from(ruta.to_string());
+    ventana.setTitle(&NSString::from_str(&nombre(&ruta)));
+    con_app(|a| a.abrir(ruta));
 }
 
 /// Donde quedó la última vez si se alcanza a ver en esta pantalla; si no, centrada.

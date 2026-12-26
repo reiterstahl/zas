@@ -4,6 +4,7 @@ use crate::app::{App, con_app};
 use crate::preferencias::{self, MODOS};
 use crate::{menu, ventana};
 use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::*;
 use objc2_foundation::*;
@@ -208,6 +209,24 @@ define_class!(
             con_app(|a| a.cambiar_tamano(true));
         }
 
+        // --- Soltar una foto encima ---
+
+        #[unsafe(method(draggingEntered:))]
+        fn traen_algo(&self, que: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            if archivo(que).is_some() { NSDragOperation::Copy } else { NSDragOperation::None }
+        }
+
+        #[unsafe(method(performDragOperation:))]
+        fn soltaron(&self, que: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+            let sirve = archivo(que).zip(self.window());
+            if let Some((ruta, v)) = &sirve {
+                ventana::abrir(v, ruta);
+                #[allow(deprecated)] // La que la reemplaza existe recién desde macOS 14.
+                NSApplication::sharedApplication(self.mtm()).activateIgnoringOtherApps(true);
+            }
+            sirve.is_some()
+        }
+
         // --- Menús ---
 
         #[unsafe(method(zasAbrir:))]
@@ -304,6 +323,18 @@ impl Lienzo {
             }
         }
     }
+}
+
+/// Aparte de `Lienzo::nuevo` para no demorar la primera foto.
+pub fn aceptar_archivos(lienzo: &NSView) {
+    lienzo.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
+}
+
+/// El primero de los archivos que están arrastrando.
+fn archivo(que: &ProtocolObject<dyn NSDraggingInfo>) -> Option<Retained<NSString>> {
+    let texto = que.draggingPasteboard().stringForType(unsafe { NSPasteboardTypeFileURL })?;
+    // Viene como un número de archivo: hay que pedir la ruta.
+    NSURL::URLWithString(&texto)?.filePathURL()?.path()
 }
 
 fn lejos(inicio: NSPoint, e: &NSEvent) -> bool {

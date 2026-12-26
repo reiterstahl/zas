@@ -15,7 +15,7 @@ Decir «el más rápido» sin números no vale. Por eso Zas trae su propio medid
 - Entre corridas cierra el proceso que abrió. Si un visor ya estaba abierto, lo omite.
 - Zas se mide a pantalla completa y en tres modos, sin mirar tus preferencias: con sus opciones de fábrica (`Zas`), con fondo traslúcido (`Zas (traslúcido)`) y con el efecto de apertura (`Zas (con efecto)`).
 
-Las fotos se generan en el momento y siempre son iguales: 24 MP por defecto; con `--completo`, también 12 y 45 MP.
+Las fotos se generan en el momento y siempre son iguales: 24 MP por defecto; con `--completo`, también 12 y 45 MP. Con `--foto archivo` se miden otras, por ejemplo las mismas en PNG o WebP. Tienen que conservar el bloque magenta del centro.
 
 Con 20 corridas o más, la tabla suma el percentil 95 (P95): 19 de cada 20 aperturas tardaron eso o menos.
 
@@ -29,7 +29,7 @@ Con 20 corridas o más, la tabla suma el percentil 95 (P95): 19 de cada 20 apert
 Con `zas.exe` y `medidor.exe` en la misma carpeta, cerrá los visores abiertos, ejecutá `medidor.exe` y no toques nada hasta que termine.
 
 ```
-medidor.exe [--corridas 11] [--completo] [--detalle] [--solo Nombre] [--visor "Nombre=C:\ruta\visor.exe"]
+medidor.exe [--corridas 11] [--completo] [--detalle] [--foto archivo] [--solo Nombre] [--visor "Nombre=C:\ruta\visor.exe"]
 ```
 
 Reconoce solo, si están en su carpeta habitual: IrfanView, JPEGView, ImageGlass, FastStone, XnView MP, Honeyview, nomacs, qView, QuickView y Fotos de Windows. Con `--solo` se miden solo los visores cuyo nombre contenga ese texto. Los portables se agregan con `--visor`.

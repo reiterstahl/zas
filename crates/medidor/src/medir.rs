@@ -49,6 +49,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
     let mut corridas = 11;
     let mut todas = false;
     let mut detalle = false;
+    let mut propias = Vec::new();
     let mut args = args.iter();
     while let Some(a) = args.next() {
         let mut valor = || args.next().ok_or(format!("falta el valor de {a}"));
@@ -58,6 +59,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             }
             "--completo" => todas = true,
             "--detalle" => detalle = true,
+            "--foto" => propias.push(PathBuf::from(valor()?)),
             "--solo" => {
                 let parte = valor()?;
                 lista.retain(|v| v.nombre.contains(parte.as_str()));
@@ -77,7 +79,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             }
             _ => {
                 return Err(format!(
-                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--detalle] [--solo Nombre] [--visor \"Nombre=C:\\ruta.exe|opciones\"]..."
+                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--detalle] [--foto archivo]... [--solo Nombre] [--visor \"Nombre=C:\\ruta.exe|opciones\"]..."
                 ));
             }
         }
@@ -94,8 +96,12 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
         return Err("no hay visores para medir".into());
     }
 
-    println!("Preparando las fotos de prueba (solo la primera vez)...");
-    let fotos = crate::muestras::preparar(&carpeta.join("muestras"), todas)?;
+    let fotos = if propias.is_empty() {
+        println!("Preparando las fotos de prueba (solo la primera vez)...");
+        crate::muestras::preparar(&carpeta.join("muestras"), todas)?
+    } else {
+        propias
+    };
 
     unsafe {
         _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

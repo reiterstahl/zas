@@ -203,8 +203,8 @@ Being fast is worth nothing if a photo looks wrong or a damaged file closes the 
 
 | Test | What it checks | Result |
 |---|---|---|
-| Real photos | 127 JPEGs from real cameras and phones, compared with [Pillow](https://python-pillow.org), an independent decoder: size, orientation and colors | All 127 match |
-| Random files | More than 7 million damaged or made-up files thrown at the decoders | Found a damaged PNG that could close Zas. Fixed, and it has not failed since |
+| Real photos | 129 JPEGs from real cameras and phones, compared with [Pillow](https://python-pillow.org), an independent decoder: size, orientation and colors | All 129 match |
+| Random files | More than 11 million damaged or made-up files thrown at the decoders | Found a damaged PNG that could close Zas. Fixed, and it has not failed since |
 | Parallel JPEG | Every strip and every progressive pass decoded on several cores, against the same photo decoded in order | Identical, pixel by pixel |
 | Real Windows | Installs, opens, zooms, rotates, moves the window and uninstalls, like a person would, on Windows Server. HEIC, AVIF, color profiles and animations, also on Windows 11 | Passes |
 | Flicker | Watches the screen during 48 openings, with every background and effect, and with a slow graphics card | No flicker |

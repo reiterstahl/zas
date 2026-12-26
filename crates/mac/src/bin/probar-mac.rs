@@ -145,9 +145,11 @@ mod mac {
             self.cerrada("Esc: se cierra")?;
 
             self.abrir("zas-24mp.jpg")?;
-            self.ver_menos("la próxima abre en ventana", de_3_2 * 0.8)?;
+            let de_3_2_en_ventana = self.ver_menos("la próxima abre en ventana", de_3_2 * 0.8)?;
             self.abrir("zas-12mp.jpg")?;
             self.ver_menos("otra foto con Zas ya abierto", de_4_3 * 0.8)?;
+            self.abrir("heic/zas-24mp.heic")?;
+            self.ver("HEIC: la de 24 MP", de_3_2_en_ventana)?;
             self.tecla(ESC);
             self.cerrada("Esc: se cierra")?;
 

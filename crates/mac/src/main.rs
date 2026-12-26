@@ -23,12 +23,15 @@ mod menu;
 #[cfg(target_os = "macos")]
 mod preferencias;
 #[cfg(target_os = "macos")]
+mod sistema;
+#[cfg(target_os = "macos")]
 mod tiempos;
 #[cfg(target_os = "macos")]
 mod ventana;
 
 #[cfg(target_os = "macos")]
 fn main() {
+    zas_nucleo::usar_sistema(sistema::abrir);
     delegado::ejecutar();
 }
 

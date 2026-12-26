@@ -23,7 +23,7 @@ pub struct Textos {
     sin_permiso: &'static str,
     danada: &'static str,
     muy_grande: &'static str,
-    formato_pendiente: &'static str,
+    falta_avif: &'static str,
     por_ciento: &'static str,
 }
 
@@ -44,7 +44,7 @@ static ESPANOL: Textos = Textos {
     sin_permiso: "no hay permiso para leer el archivo",
     danada: "el archivo está dañado o no es una imagen compatible",
     muy_grande: "la imagen es demasiado grande",
-    formato_pendiente: "Zas todavía no abre este formato en Mac",
+    falta_avif: "las fotos AVIF necesitan macOS 13 o más nuevo",
     por_ciento: " %",
 };
 
@@ -65,7 +65,7 @@ static INGLES: Textos = Textos {
     sin_permiso: "you don't have permission to read the file",
     danada: "the file is damaged or is not a supported image",
     muy_grande: "the image is too large",
-    formato_pendiente: "Zas cannot open this format on Mac yet",
+    falta_avif: "AVIF photos need macOS 13 or later",
     por_ciento: "%",
 };
 
@@ -94,7 +94,7 @@ pub fn no_se_pudo_abrir(ruta: &Path, e: &Error) -> String {
         Error::SinPermiso => t.sin_permiso.into(),
         Error::Danada => t.danada.into(),
         Error::MuyGrande(w, h) => format!("{} ({w}×{h})", t.muy_grande),
-        Error::FaltaCodec(_) => t.formato_pendiente.into(),
+        Error::FaltaCodec(_) => t.falta_avif.into(),
         Error::Lectura(e) => e.clone(),
         Error::Cancelada => String::new(),
     };

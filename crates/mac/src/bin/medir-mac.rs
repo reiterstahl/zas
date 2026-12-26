@@ -102,7 +102,7 @@ mod mac {
     }
 
     fn corto(foto: &Path) -> String {
-        foto.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+        foto.file_name().unwrap_or_default().to_string_lossy().into_owned()
     }
 
     fn medir(

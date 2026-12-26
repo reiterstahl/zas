@@ -41,6 +41,8 @@ jobs:
           codesign --force --sign - antes/Zas.app
           tools/mac/empaquetar.sh
           cargo run --release -q -p medidor -- muestras
+          mkdir -p muestras/heic
+          for n in 12 24; do sips -s format heic muestras/zas-${n}mp.jpg --out muestras/heic/zas-${n}mp.heic; done
           otool -L dist/Zas.app/Contents/MacOS/Zas
       - name: Medir
         run: |

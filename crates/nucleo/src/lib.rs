@@ -17,8 +17,9 @@ mod vista;
 
 pub use animacion::Animacion;
 pub use cargador::{Cargador, Resultado};
+pub use color::icc_de_heif;
 pub use escalar::{estirar, reducir};
-pub use foto::{Error, Etapas, Formato, Foto, abrir, nucleos, usar_sistema};
+pub use foto::{DelSistema, Error, Etapas, Formato, Foto, abrir, nucleos, usar_sistema};
 pub use galeria::{EXTENSIONES, Galeria};
 pub use jpeg::Factores;
 pub use orientacion::Orientacion;

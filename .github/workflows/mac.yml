@@ -14,7 +14,11 @@ concurrency:
 jobs:
   # En otra Mac, para que no le saquen tiempo a la medición ni la hagan esperar.
   probar:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -23,8 +27,8 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: mac-probar-${{ hashFiles('Cargo.lock') }}
-      - run: cargo test --release -p zas-nucleo
+          key: ${{ matrix.mac }}-probar-${{ hashFiles('Cargo.lock') }}
+      - run: cargo test --release -p zas-nucleo -p zas-mac
   # Con teclado y mouse de verdad: galería, zoom, giro y ventana.
   usar:
     runs-on: macos-26
@@ -38,7 +42,11 @@ jobs:
             target
           key: macos-26-medir-${{ hashFiles('Cargo.lock') }}
       - run: tools/mac/empaquetar.sh
-      - run: cargo run --release -q -p medidor -- muestras
+      - name: Fotos de prueba
+        run: |
+          cargo run --release -q -p medidor -- muestras
+          mkdir -p muestras/heic
+          for n in 12 24; do sips -s format heic muestras/zas-${n}mp.jpg --out muestras/heic/zas-${n}mp.heic; done
       - run: target/release/probar-mac dist/Zas.app muestras usar
       - if: always()
         uses: actions/upload-artifact@v4
@@ -71,15 +79,19 @@ jobs:
       - name: Decodificar
         run: |
           cargo run --release -q -p medidor -- muestras
+          mkdir -p muestras/heic
+          for n in 12 24; do sips -s format heic muestras/zas-${n}mp.jpg --out muestras/heic/zas-${n}mp.heic; done
+          ls -la muestras/heic
           cargo build --release -q -p zas-nucleo --example decodificar
           for f in muestras/*.jpg; do target/release/examples/decodificar "$f" 2560 1440; done
       - name: Medir
         run: |
           defaults write com.apple.Preview ApplePersistenceIgnoreState YES
           target/release/medir-mac 11 medir "Zas=$PWD/dist/Zas.app" \
-            "Vista Previa=/System/Applications/Preview.app" muestras/zas-12mp.jpg muestras/zas-24mp.jpg
+            "Vista Previa=/System/Applications/Preview.app" muestras/zas-24mp.jpg \
+            muestras/heic/zas-12mp.heic muestras/heic/zas-24mp.heic
           cat medir/resumen.md >>"$GITHUB_STEP_SUMMARY"
-          tail -n +1 medir/etapas-*24mp-{1,2,3}.txt
+          tail -n +1 medir/etapas-*24mp*-{1,2,3}.txt
       - if: always()
         uses: actions/upload-artifact@v4
         with:

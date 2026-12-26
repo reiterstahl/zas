@@ -1,5 +1,5 @@
 use crate::animacion::{paleta_cortada, puede_moverse};
-use crate::color::{Perfil, icc_de_heif, icc_de_jpeg};
+use crate::color::{Perfil, icc_de_jpeg};
 use crate::jpeg::{self, Factores, MAX_PIXELES};
 use crate::permiso::{Lector, siempre};
 use crate::{Mapa, Orientacion, Paso, Permiso, encajar, reducir, reservar};
@@ -31,6 +31,25 @@ pub enum Error {
 pub enum Formato {
     Heic,
     Avif,
+}
+
+impl Formato {
+    /// Las marcas al comienzo del archivo dicen qué hay adentro.
+    fn leer(datos: &[u8]) -> Option<Self> {
+        let largo = u32::from_be_bytes(datos.get(..4)?.try_into().ok()?) as usize;
+        if datos.get(4..8)? != b"ftyp" {
+            return None;
+        }
+        let marcas = datos.get(8..largo.clamp(8, 256).min(datos.len()))?;
+        let tiene = |m: &[&[u8; 4]]| marcas.as_chunks::<4>().0.iter().any(|x| m.contains(&x));
+        if tiene(&[b"avif", b"avis"]) {
+            Some(Self::Avif)
+        } else if tiene(&[b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"]) {
+            Some(Self::Heic)
+        } else {
+            None
+        }
+    }
 }
 
 /// Foto lista para mostrar: derecha, sin transparencia y ajustada al destino.
@@ -207,12 +226,12 @@ fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Deco
     use image::ImageFormat::{Bmp, Gif, Png, WebP};
     let formato = image::guess_format(datos).ok();
     if !matches!(formato, Some(Png | WebP | Gif | Bmp)) {
-        let mut mapa = SISTEMA.get().ok_or(Error::Danada)?(datos, permiso)?;
+        let abrir = SISTEMA.get().ok_or(Error::Danada)?;
+        let formato = Formato::leer(datos).ok_or(Error::Danada)?;
+        let DelSistema { mut mapa, orientacion, icc, opaca } = abrir(datos, formato, permiso)?;
         let original = (mapa.ancho, mapa.alto);
-        let icc = icc_de_heif(datos);
-        let opaca = mapa.bgrx.as_chunks::<4>().0.iter().fold(255, |o, p| o & p[3]) == 255;
         let icc = if opaca { icc } else { apoyar_con_perfil(&mut mapa, fondo, icc) };
-        return Ok((mapa, original, Orientacion::NORMAL, icc));
+        return Ok((mapa, original, orientacion, icc));
     }
     if paleta_cortada(datos) {
         return Err(Error::Danada);
@@ -289,8 +308,18 @@ fn apoyar_filas(pixeles: &mut [u8], [r, g, b]: [u8; 3]) {
     }
 }
 
-/// Entrega la imagen derecha, en BGRA y con los colores del archivo.
-type Sistema = fn(&[u8], Permiso) -> Result<Mapa, Error>;
+/// Lo que entrega el decodificador del sistema operativo, en BGRA.
+pub struct DelSistema {
+    pub mapa: Mapa,
+    /// Lo que falta girarla.
+    pub orientacion: Orientacion,
+    /// El perfil que falta aplicarle, si los colores todavía son los del archivo.
+    pub icc: Option<Vec<u8>>,
+    /// Si no lo es, el cuarto byte dice cuánto tapa cada píxel, sin multiplicar los otros tres.
+    pub opaca: bool,
+}
+
+type Sistema = fn(&[u8], Formato, Permiso) -> Result<DelSistema, Error>;
 static SISTEMA: OnceLock<Sistema> = OnceLock::new();
 
 /// Con qué abrir los formatos que Zas no trae, como HEIC y AVIF.

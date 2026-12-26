@@ -8,16 +8,19 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Imaging::*;
 use windows::core::{GUID, HRESULT, Interface, Result, s, w};
-use zas_nucleo::{Error, Formato, Mapa, Permiso, reservar};
+use zas_nucleo::{DelSistema, Error, Formato, Mapa, Orientacion, Permiso, icc_de_heif, reservar};
 
 /// Está la extensión de HEIF, pero no el códec de video que usa por dentro.
 const SIN_TRANSFORMADOR: HRESULT = HRESULT(0xC00D_5212_u32 as i32);
 const MAX_PIXELES: u64 = 256 * 1024 * 1024;
 
 /// Windows la entrega ya derecha, pero con los colores del archivo.
-pub fn abrir(datos: &[u8], permiso: Permiso) -> std::result::Result<Mapa, Error> {
-    let formato = formato(datos).ok_or(Error::Danada)?;
-    decodificar(datos, permiso).map_err(|f| match f {
+pub fn abrir(
+    datos: &[u8],
+    formato: Formato,
+    permiso: Permiso,
+) -> std::result::Result<DelSistema, Error> {
+    let mapa = decodificar(datos, permiso).map_err(|f| match f {
         Fallo::Zas(e) => e,
         Fallo::Windows(e) => {
             ventana::registrar(&format!("{formato:?}: {e}"));
@@ -28,24 +31,9 @@ pub fn abrir(datos: &[u8], permiso: Permiso) -> std::result::Result<Mapa, Error>
                 _ => Error::Danada,
             }
         }
-    })
-}
-
-/// Las marcas al comienzo del archivo dicen qué hay adentro.
-fn formato(datos: &[u8]) -> Option<Formato> {
-    let largo = u32::from_be_bytes(datos.get(..4)?.try_into().ok()?) as usize;
-    if datos.get(4..8)? != b"ftyp" {
-        return None;
-    }
-    let marcas = datos.get(8..largo.clamp(8, 256).min(datos.len()))?;
-    let tiene = |m: &[&[u8; 4]]| marcas.as_chunks::<4>().0.iter().any(|x| m.contains(&x));
-    if tiene(&[b"avif", b"avis"]) {
-        Some(Formato::Avif)
-    } else if tiene(&[b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"]) {
-        Some(Formato::Heic)
-    } else {
-        None
-    }
+    })?;
+    let opaca = mapa.bgrx.as_chunks::<4>().0.iter().fold(255, |o, p| o & p[3]) == 255;
+    Ok(DelSistema { mapa, orientacion: Orientacion::NORMAL, icc: icc_de_heif(datos), opaca })
 }
 
 enum Fallo {

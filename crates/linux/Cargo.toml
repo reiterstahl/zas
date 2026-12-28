@@ -1,0 +1,14 @@
+[package]
+name = "zas-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zas-nucleo = { path = "../nucleo" }
+libc = "0.2"
+# Los dos hablan el protocolo por su cuenta: no hace falta cargar ninguna biblioteca del sistema.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", default-features = false, features = ["client"] }
+x11rb = { version = "0.14", default-features = false, features = ["shm"] }

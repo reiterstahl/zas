@@ -1,6 +1,6 @@
 //! Con X11, o con Wayland a través de Xwayland.
 
-use crate::memoria::Lienzo;
+use crate::memoria::{Lienzo, leer};
 use crate::tiempos::Tiempos;
 use std::error::Error;
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ use x11rb::protocol::shm::ConnectionExt as _;
 use x11rb::protocol::xproto::*;
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT};
-use zas_nucleo::{abrir, marca, nucleos};
+use zas_nucleo::marca;
 
 const ESC: u8 = 9;
 
@@ -32,7 +32,7 @@ pub fn mostrar(ruta: PathBuf, mut tiempos: Tiempos) -> Result<(), Box<dyn Error>
     let destino = (ancho as usize, alto as usize);
     tiempos.marcar("conectado");
     let titulo = ruta.file_name().unwrap_or_default().to_string_lossy().into_owned() + " - Zas";
-    let foto = std::thread::spawn(move || abrir(&ruta, destino, marca::TINTA, nucleos()));
+    let (adelanto, esperar) = leer(ruta, destino);
 
     let (ventana, gc, memoria) = (con.generate_id()?, con.generate_id()?, con.generate_id()?);
     let [r, g, b] = marca::TINTA.map(u32::from);
@@ -71,11 +71,13 @@ pub fn mostrar(ruta: PathBuf, mut tiempos: Tiempos) -> Result<(), Box<dyn Error>
     con.flush()?;
     tiempos.marcar("ventana");
 
-    let mut lienzo = Lienzo::nuevo(destino.0, destino.1)?;
+    let lienzo = Lienzo::nuevo(destino.0, destino.1)?;
     con.shm_attach_fd(memoria, lienzo.archivo.try_clone()?, true)?;
-    let foto = foto.join().map_err(|_| "la lectura falló")?.map_err(|e| format!("{e:?}"))?;
+    adelanto.empezar(lienzo);
+    tiempos.marcar("memoria");
+    let foto = esperar().map_err(|e| format!("{e:?}"))?;
     tiempos.marcar("foto");
-    lienzo.pintar(&foto.mapa);
+    adelanto.terminar(&foto.mapa);
     tiempos.marcar("copiada");
 
     let (mut medida, mut entregada) = ((ancho, alto), false);

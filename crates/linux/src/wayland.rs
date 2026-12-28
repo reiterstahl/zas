@@ -1,6 +1,6 @@
 //! Con Wayland, sin pasar por Xwayland.
 
-use crate::memoria::Lienzo;
+use crate::memoria::{Lienzo, leer};
 use crate::tiempos::Tiempos;
 use std::error::Error;
 use std::os::fd::AsFd;
@@ -10,7 +10,6 @@ use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_n
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols::xdg::xdg_output::zv1::client::{zxdg_output_manager_v1, zxdg_output_v1};
-use zas_nucleo::{abrir, marca, nucleos};
 
 const ESC: u32 = 1; // KEY_ESC, de linux/input-event-codes.h
 
@@ -66,18 +65,20 @@ pub fn mostrar(ruta: PathBuf, mut tiempos: Tiempos) -> Result<(), Box<dyn Error>
     let (ancho, alto) = if e.acostada { (h, w) } else { (w, h) };
     tiempos.marcar("ventana");
 
-    let foto = std::thread::spawn(move || abrir(&ruta, (ancho, alto), marca::TINTA, nucleos()));
-    let mut lienzo = Lienzo::nuevo(ancho, alto)?;
+    let (adelanto, esperar) = leer(ruta, (ancho, alto));
+    let lienzo = Lienzo::nuevo(ancho, alto)?;
     let memoria = e.memoria.as_ref().ok_or_else(|| falta("memoria compartida"))?;
     let (w, h) = (ancho as i32, alto as i32);
     let pileta = memoria.create_pool(lienzo.archivo.as_fd(), w * h * 4, &q, ());
     let cuadro = pileta.create_buffer(0, w, h, w * 4, wl_shm::Format::Xrgb8888, &q, ());
+    adelanto.empezar(lienzo);
+    tiempos.marcar("memoria");
     while !e.configurada {
         cola.blocking_dispatch(&mut e)?;
     }
-    let foto = foto.join().map_err(|_| "la lectura falló")?.map_err(|e| format!("{e:?}"))?;
+    let foto = esperar().map_err(|e| format!("{e:?}"))?;
     tiempos.marcar("foto");
-    lienzo.pintar(&foto.mapa);
+    adelanto.terminar(&foto.mapa);
     tiempos.marcar("copiada");
     // La foto está en píxeles de la pantalla: con esto, la escala no la vuelve borrosa.
     let mut puesto = e.destino();

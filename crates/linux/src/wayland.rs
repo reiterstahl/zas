@@ -9,6 +9,7 @@ use wayland_client::protocol::*;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::xdg_output::zv1::client::{zxdg_output_manager_v1, zxdg_output_v1};
 use zas_nucleo::{abrir, marca, nucleos};
 
 const ESC: u32 = 1; // KEY_ESC, de linux/input-event-codes.h
@@ -20,13 +21,22 @@ struct Estado {
     ventanas: Option<xdg_wm_base::XdgWmBase>,
     recortes: Option<wp_viewporter::WpViewporter>,
     pantalla: Option<wl_output::WlOutput>,
+    medidas: Option<zxdg_output_manager_v1::ZxdgOutputManagerV1>,
     /// En píxeles, y si está girada.
     modo: Option<(usize, usize)>,
     acostada: bool,
-    /// En las unidades de Wayland, que no son píxeles si la pantalla tiene escala.
+    /// La pantalla y la ventana en las unidades de Wayland, que no son píxeles si hay escala.
+    pantalla_logica: (i32, i32),
     medida: (i32, i32),
     configurada: bool,
     cerrar: bool,
+}
+
+impl Estado {
+    /// Lo que ocupa la ventana. Sway no lo dice hasta después del primer cuadro: mientras tanto, vale la pantalla entera.
+    fn destino(&self) -> Option<(i32, i32)> {
+        [self.medida, self.pantalla_logica].into_iter().find(|&(w, h)| w > 0 && h > 0)
+    }
 }
 
 pub fn mostrar(ruta: PathBuf, mut tiempos: Tiempos) -> Result<(), Box<dyn Error>> {
@@ -48,6 +58,9 @@ pub fn mostrar(ruta: PathBuf, mut tiempos: Tiempos) -> Result<(), Box<dyn Error>
     ventana.set_fullscreen(None);
     superficie.commit();
     let recorte = e.recortes.as_ref().map(|r| r.get_viewport(&superficie, &q, ()));
+    if let (Some(m), Some(p)) = (&e.medidas, &e.pantalla) {
+        m.get_xdg_output(p, &q, ());
+    }
     cola.roundtrip(&mut e)?;
     let (w, h) = e.modo.ok_or("no hay ninguna pantalla")?;
     let (ancho, alto) = if e.acostada { (h, w) } else { (w, h) };
@@ -67,11 +80,9 @@ pub fn mostrar(ruta: PathBuf, mut tiempos: Tiempos) -> Result<(), Box<dyn Error>
     lienzo.pintar(&foto.mapa);
     tiempos.marcar("copiada");
     // La foto está en píxeles de la pantalla: con esto, la escala no la vuelve borrosa.
-    if let Some(r) = recorte
-        && e.medida.0 > 0
-        && e.medida.1 > 0
-    {
-        r.set_destination(e.medida.0, e.medida.1);
+    let mut puesto = e.destino();
+    if let (Some(r), Some((w, h))) = (&recorte, puesto) {
+        r.set_destination(w, h);
     }
     superficie.attach(Some(&cuadro), 0, 0);
     superficie.damage_buffer(0, 0, w, h);
@@ -80,6 +91,13 @@ pub fn mostrar(ruta: PathBuf, mut tiempos: Tiempos) -> Result<(), Box<dyn Error>
     tiempos.marcar("entregada");
     tiempos.guardar();
     while !e.cerrar {
+        if let (Some(r), Some((w, h))) = (&recorte, e.destino())
+            && puesto != Some((w, h))
+        {
+            r.set_destination(w, h);
+            superficie.commit();
+            puesto = Some((w, h));
+        }
         cola.blocking_dispatch(&mut e)?;
     }
     Ok(())
@@ -103,6 +121,8 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Estado {
             e.ventanas = Some(registro.bind(name, 1, q, ()));
         } else if interface == wp_viewporter::WpViewporter::interface().name {
             e.recortes = Some(registro.bind(name, 1, q, ()));
+        } else if interface == zxdg_output_manager_v1::ZxdgOutputManagerV1::interface().name {
+            e.medidas = Some(registro.bind(name, 1, q, ()));
         } else if interface == wl_seat::WlSeat::interface().name {
             registro.bind::<wl_seat::WlSeat, _, _>(name, 1, q, ());
         } else if interface == wl_output::WlOutput::interface().name && e.pantalla.is_none() {
@@ -131,6 +151,21 @@ impl Dispatch<wl_output::WlOutput, ()> for Estado {
                 e.acostada = matches!(t, T::_90 | T::_270 | T::Flipped90 | T::Flipped270);
             }
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<zxdg_output_v1::ZxdgOutputV1, ()> for Estado {
+    fn event(
+        e: &mut Self,
+        _: &zxdg_output_v1::ZxdgOutputV1,
+        evento: zxdg_output_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zxdg_output_v1::Event::LogicalSize { width, height } = evento {
+            e.pantalla_logica = (width, height);
         }
     }
 }
@@ -216,6 +251,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Estado {
 delegate_noop!(Estado: wl_compositor::WlCompositor);
 delegate_noop!(Estado: wl_shm_pool::WlShmPool);
 delegate_noop!(Estado: wp_viewporter::WpViewporter);
+delegate_noop!(Estado: zxdg_output_manager_v1::ZxdgOutputManagerV1);
 delegate_noop!(Estado: wp_viewport::WpViewport);
 delegate_noop!(Estado: ignore wl_shm::WlShm);
 delegate_noop!(Estado: ignore wl_surface::WlSurface);

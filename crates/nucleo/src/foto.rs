@@ -11,6 +11,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 mod svg;
+
+pub use svg::{Dibujo, escribir, preparar_letras, trazar};
 mod webp;
 
 /// Por qué no se pudo abrir una foto. El texto lo pone cada interfaz, en su idioma.

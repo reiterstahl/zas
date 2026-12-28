@@ -1,0 +1,1055 @@
+//! Estado del visor: qué foto se ve, cómo, y qué falta cargar. Vive en un solo hilo; los demás le
+//! mandan mensajes.
+
+use crate::elegir::{self, Eleccion};
+use crate::evento::{Borde, Boton, Evento, Medidas, Res, Tecla, Ventana};
+use crate::idioma::{no_se_pudo_abrir, nombre, porcentaje, textos};
+use crate::letras::Letras;
+use crate::memoria::Adelanto;
+use crate::menu::{Accion, Menu};
+use crate::pintar::{Area, Niveles};
+use crate::tiempos::Tiempos;
+use crate::{logo, preferencias};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant, SystemTime};
+use zas_nucleo::marca::TINTA;
+use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos};
+
+/// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
+const PACIENCIA: Duration = Duration::from_millis(150);
+const DURACION_ROTULO: Duration = Duration::from_millis(1400);
+/// Cuánto se espera, al estirar la ventana, para pedir la foto a la medida nueva.
+const CALMA: Duration = Duration::from_millis(120);
+const DOBLE_CLIC: Duration = Duration::from_millis(400);
+const PASO_ZOOM: f64 = 1.25;
+const MAX_LADO: usize = 16384;
+const LETRA: f64 = 15.0;
+/// Cuánto hay que moverse para que deje de ser un clic, y desde dónde se agarra un borde, en puntos.
+const TOLERANCIA: f64 = 4.0;
+const AGARRE: f64 = 6.0;
+/// Cuánto hay que deslizar con dos dedos para pasar de foto, en puntos.
+const DESLIZAR: f64 = 60.0;
+
+/// Lo que los otros hilos le cuentan a la ventana.
+enum Mensaje {
+    FotoLista,
+    Carpeta(Galeria),
+    /// El número es el del pedido.
+    Completa(u64, Result<Niveles, zas_nucleo::Error>),
+    /// La animación tiene un cuadro para mostrar.
+    Cuadro,
+    LetrasListas,
+    Eleccion(Eleccion),
+    SinNavegador,
+}
+
+/// Manda mensajes y despierta a la ventana.
+#[derive(Clone)]
+struct Buzon {
+    canal: mpsc::Sender<Mensaje>,
+    timbre: Arc<OwnedFd>,
+}
+
+impl Buzon {
+    fn nuevo() -> Res<(Self, mpsc::Receiver<Mensaje>)> {
+        let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let (canal, llegan) = mpsc::channel();
+        Ok((Self { canal, timbre: Arc::new(unsafe { OwnedFd::from_raw_fd(fd) }) }, llegan))
+    }
+
+    fn mandar(&self, m: Mensaje) {
+        _ = self.canal.send(m);
+        let uno = 1u64.to_ne_bytes();
+        unsafe { libc::write(self.timbre.as_raw_fd(), uno.as_ptr().cast(), 8) };
+    }
+
+    fn atendido(&self) {
+        let mut n = [0u8; 8];
+        unsafe { libc::read(self.timbre.as_raw_fd(), n.as_mut_ptr().cast(), 8) };
+    }
+}
+
+struct Mostrada {
+    ruta: PathBuf,
+    /// Cuartos de vuelta que tiene `foto`.
+    giro: u8,
+    foto: Arc<Foto>,
+    completa: Completa,
+}
+
+/// La versión a escala real solo se carga cuando se hace zoom.
+enum Completa {
+    No,
+    /// Desde cuándo, y con qué número: la respuesta a un pedido anterior ya no sirve.
+    Pedida(Instant, u64),
+    Lista(Niveles),
+    Fallida,
+}
+
+/// Lo que se hace con el botón apretado, siempre en puntos del interior.
+#[derive(Clone, Copy, PartialEq)]
+enum Arrastre {
+    /// La foto ampliada, desde el último punto.
+    Foto((f64, f64)),
+    /// La ventana entera, desde donde empezó.
+    Ventana((f64, f64)),
+    /// Clic fuera de la foto a pantalla completa: si se suelta sin moverse, pasa a ventana.
+    Salida((f64, f64)),
+}
+
+/// Los botones de la barra de título propia, de derecha a izquierda.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum DeBarra {
+    Cerrar,
+    Maximizar,
+    Minimizar,
+}
+const DE_BARRA: [DeBarra; 3] = [DeBarra::Cerrar, DeBarra::Maximizar, DeBarra::Minimizar];
+
+pub struct App {
+    ventana: Box<dyn Ventana>,
+    medidas: Medidas,
+    buzon: Buzon,
+    llegan: mpsc::Receiver<Mensaje>,
+    tiempos: Tiempos,
+    inicio: SystemTime,
+    cargador: Cargador,
+    /// Escribe la primera foto a medida que sale. Es solo de esa.
+    adelanto: Option<Arc<Adelanto>>,
+    letras: Letras,
+    pidio_letras: bool,
+
+    galeria: Option<Galeria>,
+    /// Movimiento pedido antes de terminar de leer la carpeta.
+    movimiento_pendiente: isize,
+    carpeta_leida: bool,
+    /// Sentido en el que se viene avanzando: 1 o -1.
+    hacia: isize,
+    mostrada: Option<Mostrada>,
+    animacion: Option<(PathBuf, Animacion)>,
+    /// El último cuadro que se mostró, sin girar.
+    cuadro: Option<Mapa>,
+    /// Cuartos de vuelta que se le dieron a la foto actual. Las demás se ven como vienen.
+    giro: u8,
+    error: Option<String>,
+    esperando: Option<Instant>,
+    /// De qué demora ya se ve el aviso.
+    aviso_puesto: Option<Instant>,
+    /// Cuántas veces se pidió una versión a escala real.
+    pedidos: u64,
+    vista: Vista,
+    /// Texto y momento en que se va.
+    rotulo: Option<(String, Instant)>,
+    /// Cuándo pedir la foto a la medida nueva de la ventana.
+    recargar: Option<Instant>,
+    /// Desde cuándo se ve el logo, si todavía se mueve.
+    bienvenida: Option<Instant>,
+    menu: Option<Menu>,
+    eligiendo: bool,
+
+    mouse: (f64, f64),
+    arrastre: Option<Arrastre>,
+    ultimo_clic: Option<(Instant, (f64, f64))>,
+    /// Cuándo se salió de pantalla completa con un clic.
+    salida: Option<Instant>,
+    /// Lo que se lleva deslizado con dos dedos, o `None` si ese gesto ya pasó de foto.
+    deslizado: Option<(f64, f64)>,
+
+    /// Hay algo nuevo para pintar.
+    sucia: bool,
+    /// Ya se encargó todo lo que podía esperar a la primera foto.
+    preparado: bool,
+    cerrar: bool,
+}
+
+/// Abre la ventana, con la foto o con la bienvenida, y la atiende hasta que se cierra.
+pub fn correr(ventana: Box<dyn Ventana>, foto: Option<PathBuf>, tiempos: Tiempos) -> Res<()> {
+    let (buzon, llegan) = Buzon::nuevo()?;
+    let adelanto = foto.is_some().then(Arc::<Adelanto>::default);
+    let avisa = buzon.clone();
+    let avisar = move || avisa.mandar(Mensaje::FotoLista);
+    let cargador = match adelanto.clone() {
+        Some(a) => Cargador::con_adelanto(avisar, move |p| a.parte(p)),
+        None => Cargador::nuevo(avisar),
+    };
+    let medidas = ventana.medidas();
+    let mut app = App {
+        ventana,
+        medidas,
+        buzon,
+        llegan,
+        tiempos,
+        inicio: SystemTime::now(),
+        cargador,
+        adelanto,
+        letras: Letras::default(),
+        pidio_letras: false,
+        galeria: None,
+        movimiento_pendiente: 0,
+        carpeta_leida: false,
+        hacia: 1,
+        mostrada: None,
+        animacion: None,
+        cuadro: None,
+        giro: 0,
+        error: None,
+        esperando: None,
+        aviso_puesto: None,
+        pedidos: 0,
+        vista: Vista::nueva(medidas.interior(), (1, 1)),
+        rotulo: None,
+        recargar: None,
+        bienvenida: None,
+        menu: None,
+        eligiendo: false,
+        mouse: (-1.0, -1.0),
+        arrastre: None,
+        ultimo_clic: None,
+        salida: None,
+        deslizado: Some((0.0, 0.0)),
+        sucia: false,
+        preparado: false,
+        cerrar: false,
+    };
+    app.arrancar(foto)?;
+    app.atender_todo()
+}
+
+impl App {
+    fn arrancar(&mut self, foto: Option<PathBuf>) -> Res<()> {
+        let titulo = foto.as_deref().map_or("Zas".into(), nombre);
+        // La foto se empieza a leer antes de crear la ventana.
+        match foto {
+            Some(f) => {
+                self.galeria = Some(Galeria::de_una(f));
+                self.pedir();
+            }
+            None => self.pedir_letras(),
+        }
+        self.ventana.crear(&titulo)?;
+        self.tiempos.marcar("ventana");
+        if let Some(a) = &self.adelanto {
+            let lienzo = self.ventana.lienzo()?.map(|l| l.con_barra(self.medidas.barra));
+            a.empezar(lienzo);
+        }
+        self.medidas = self.ventana.medidas();
+        self.sucia = self.en_bienvenida();
+        Ok(())
+    }
+
+    fn atender_todo(&mut self) -> Res<()> {
+        let mut llegaron = Vec::new();
+        while !self.cerrar {
+            self.ventana.eventos(&mut llegaron)?;
+            let mut hubo = !llegaron.is_empty();
+            for e in llegaron.drain(..) {
+                self.atender(e)?;
+            }
+            while let Ok(m) = self.llegan.try_recv() {
+                self.recibir(m);
+                hubo = true;
+            }
+            self.vencer();
+            if self.sucia && self.ventana.lista() {
+                hubo |= self.pintar()?;
+            }
+            // Lo que se le pide a la ventana puede traer más eventos: recién sin ninguno se espera.
+            if !hubo && !self.cerrar {
+                self.esperar();
+            }
+        }
+        self.ventana.recordar();
+        Ok(())
+    }
+
+    /// Hasta que llegue algo, o hasta que haya que hacer algo.
+    fn esperar(&self) {
+        let mut plazos = vec![self.ventana.plazo(), self.recargar];
+        plazos.push(self.rotulo.as_ref().map(|r| r.1));
+        plazos.push(self.demora().map(|t| t + PACIENCIA).filter(|t| *t > Instant::now()));
+        if self.bienvenida.is_some() && !self.sucia {
+            plazos.push(Some(Instant::now() + Duration::from_millis(8)));
+        }
+        let ahora = Instant::now();
+        let falta = plazos.into_iter().flatten().min().map(|t| t.saturating_duration_since(ahora));
+        // Se redondea para arriba: despertarse antes de tiempo sería dar vueltas en vano.
+        let falta = falta.map_or(-1, |f| f.as_micros().div_ceil(1000).min(60_000) as i32);
+        let de = |fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        let mut de = [de(self.ventana.fd()), de(self.buzon.timbre.as_raw_fd())];
+        unsafe { libc::poll(de.as_mut_ptr(), 2, falta) };
+        if de[1].revents != 0 {
+            self.buzon.atendido();
+        }
+    }
+
+    /// Desde cuándo se espera lo que falta cargar.
+    fn demora(&self) -> Option<Instant> {
+        let completa = self.mostrada.as_ref().and_then(|m| match m.completa {
+            Completa::Pedida(desde, _) => Some(desde),
+            _ => None,
+        });
+        self.esperando.or(completa)
+    }
+
+    /// Lo que ya tocaba hacer.
+    fn vencer(&mut self) {
+        let ahora = Instant::now();
+        if self.rotulo.as_ref().is_some_and(|r| ahora >= r.1) {
+            self.rotulo = None;
+            self.sucia = true;
+        }
+        if self.recargar.is_some_and(|t| ahora >= t) {
+            self.recargar = None;
+            self.pedir();
+        }
+        if self.demora().is_some_and(|t| ahora >= t + PACIENCIA) {
+            if self.esperando.is_some() && !self.carpeta_leida && !self.preparado {
+                // Con esto ya se puede pasar a otra, si esta tarda demasiado.
+                self.preparar();
+            }
+            self.pedir_letras();
+            // Se pinta una sola vez: el aviso no cambia mientras se espera.
+            if !self.avisando() {
+                self.sucia = true;
+            }
+        }
+        if self.bienvenida.is_some() && self.ventana.lista() {
+            self.sucia = true;
+        }
+    }
+
+    /// ¿Ya se ve el aviso de que algo tarda?
+    fn avisando(&self) -> bool {
+        self.aviso_puesto == self.demora() && self.demora().is_some()
+    }
+
+    fn pedir_letras(&mut self) {
+        if !std::mem::replace(&mut self.pidio_letras, true) {
+            let b = self.buzon.clone();
+            std::thread::spawn(move || {
+                zas_nucleo::preparar_letras();
+                b.mandar(Mensaje::LetrasListas);
+            });
+        }
+    }
+
+    fn en_bienvenida(&self) -> bool {
+        self.galeria.is_none()
+    }
+
+    fn interior(&self) -> (usize, usize) {
+        self.medidas.interior()
+    }
+
+    // --- Carga ---------------------------------------------------------------------------------
+
+    pub fn abrir(&mut self, ruta: PathBuf) -> Res<()> {
+        self.movimiento_pendiente = 0;
+        self.carpeta_leida = false;
+        self.hacia = 1;
+        self.giro = 0;
+        self.bienvenida = None;
+        self.ventana.titular(&nombre(&ruta))?;
+        // Puede ser otra foto con el mismo nombre. Si no cambió, la que ya está cargada sirve.
+        if self.cargador.revalidar(&ruta) && self.mostrada.as_ref().is_some_and(|m| m.ruta == ruta)
+        {
+            // También dejan de servir el zoom a escala real y la animación anterior.
+            self.mostrada = None;
+            self.animar();
+        }
+        self.galeria = Some(Galeria::de_una(ruta));
+        self.pedir();
+        self.leer_carpeta();
+        self.sucia = true;
+        Ok(())
+    }
+
+    fn pedir(&mut self) {
+        if self.galeria.is_none() {
+            return;
+        }
+        self.encargar();
+        self.esperando = Some(Instant::now());
+        self.error = None;
+        self.revisar();
+    }
+
+    /// Le dice al cargador qué fotos hacen falta, y cómo.
+    fn encargar(&self) {
+        if let Some(g) = &self.galeria {
+            self.cargador.pedir(g.cercanas(self.hacia), self.interior(), TINTA, self.giro);
+        }
+    }
+
+    /// Muestra la foto actual si ya terminó de cargar.
+    fn revisar(&mut self) {
+        let Some(g) = &self.galeria else { return };
+        let ruta = g.actual();
+        let Some(resultado) = self.cargador.obtener(ruta) else { return };
+        // También avisan las vecinas. Si la actual no cambió, no hay que volver a pintarla.
+        if self.esperando.is_none() {
+            match (&resultado, &self.mostrada) {
+                (Ok(foto), Some(m)) if Arc::ptr_eq(foto, &m.foto) => return,
+                (Err(_), None) => return,
+                _ => {}
+            }
+        }
+        let ruta = ruta.to_path_buf();
+        match resultado {
+            Ok(foto) => {
+                let misma =
+                    self.mostrada.as_ref().is_some_and(|m| m.ruta == ruta && m.giro == self.giro);
+                if !misma {
+                    self.vista = Vista::nueva(self.interior(), foto.original);
+                }
+                // Si solo cambió el tamaño de la ventana, la versión completa sigue sirviendo.
+                let completa = match self.mostrada.take() {
+                    Some(m) if misma => m.completa,
+                    _ => Completa::No,
+                };
+                if !self.preparado {
+                    self.cargador.registrar_adelanto(&ruta, &foto, self.inicio);
+                }
+                self.mostrada = Some(Mostrada { ruta, giro: self.giro, foto, completa });
+                self.error = None;
+            }
+            Err(e) => {
+                self.error = Some(no_se_pudo_abrir(&ruta, &e));
+                self.mostrada = None;
+                self.pedir_letras();
+            }
+        }
+        self.esperando = None;
+        self.animar();
+        // Pudo cancelarse mientras se miraba otra.
+        self.completar();
+        self.sucia = true;
+    }
+
+    fn recibir(&mut self, m: Mensaje) {
+        match m {
+            Mensaje::FotoLista => self.revisar(),
+            Mensaje::Carpeta(g) => {
+                // Pudo abrirse otra foto mientras se leía la carpeta.
+                if self.galeria.as_ref().is_some_and(|a| a.actual() == g.actual()) {
+                    self.galeria = Some(g);
+                    self.carpeta_leida = true;
+                    match std::mem::take(&mut self.movimiento_pendiente) {
+                        0 => self.encargar(),
+                        pasos => self.mover(pasos, false),
+                    }
+                }
+            }
+            Mensaje::Completa(pedido, r) => {
+                let Some(m) = &mut self.mostrada else { return };
+                if !matches!(m.completa, Completa::Pedida(_, p) if p == pedido) {
+                    return;
+                }
+                m.completa = match r {
+                    Err(zas_nucleo::Error::Cancelada) => Completa::No,
+                    r => r.map_or(Completa::Fallida, Completa::Lista),
+                };
+                self.completar();
+                self.sucia = true;
+            }
+            Mensaje::Cuadro => self.avanzar(),
+            Mensaje::LetrasListas => {
+                self.letras.listas = true;
+                self.sucia = true;
+            }
+            Mensaje::Eleccion(e) => {
+                self.eligiendo = false;
+                match e {
+                    Eleccion::Foto(ruta) => _ = self.abrir(ruta),
+                    Eleccion::Ninguna => {}
+                    Eleccion::SinDialogo => self.rotular(textos().sin_dialogo.into()),
+                }
+            }
+            Mensaje::SinNavegador => self.rotular(textos().sin_navegador.into()),
+        }
+    }
+
+    fn leer_carpeta(&self) {
+        let Some(g) = &self.galeria else { return };
+        let (ruta, b) = (g.actual().to_path_buf(), self.buzon.clone());
+        std::thread::spawn(move || b.mandar(Mensaje::Carpeta(Galeria::de_carpeta(&ruta))));
+    }
+
+    /// Lo que podía esperar a que se viera la primera foto.
+    fn preparar(&mut self) {
+        if !std::mem::replace(&mut self.preparado, true) {
+            self.leer_carpeta();
+            self.cargador.adelantar_vecinas();
+            self.pedir_letras();
+        }
+    }
+
+    /// Pide la versión a escala real, si se está mirando ampliada y todavía falta.
+    fn completar(&mut self) {
+        if self.vista.esta_ajustada() {
+            return;
+        }
+        let Some(m) = &mut self.mostrada else { return };
+        // Puede seguir a la vista la anterior, mientras carga otra.
+        if self.galeria.as_ref().is_none_or(|g| g.actual() != m.ruta) || m.giro != self.giro {
+            return;
+        }
+        let entera = (m.foto.mapa.ancho, m.foto.mapa.alto) == m.foto.original;
+        // Los cuadros de una animación ya vienen a escala real.
+        if entera || m.foto.animada || !matches!(m.completa, Completa::No) {
+            return;
+        }
+        self.pedidos += 1;
+        let (pedido, b) = (self.pedidos, self.buzon.clone());
+        m.completa = Completa::Pedida(Instant::now(), pedido);
+        self.cargador.completa(m.ruta.clone(), MAX_LADO, move |r| {
+            b.mandar(Mensaje::Completa(pedido, r.map(|f| Niveles::nuevos(f.mapa))));
+        });
+    }
+
+    /// Arranca o suelta la animación, según la foto que se ve.
+    fn animar(&mut self) {
+        let ruta = self.mostrada.as_ref().filter(|m| m.foto.animada).map(|m| &m.ruta);
+        if self.animacion.as_ref().map(|a| &a.0) == ruta {
+            return;
+        }
+        self.cuadro = None;
+        self.animacion = ruta.cloned().map(|ruta| {
+            let b = self.buzon.clone();
+            (ruta.clone(), Animacion::nueva(ruta, TINTA, move || b.mandar(Mensaje::Cuadro)))
+        });
+    }
+
+    fn avanzar(&mut self) {
+        let (Some((ruta, a)), Some(m)) = (&self.animacion, &mut self.mostrada) else { return };
+        // El aviso pudo ser de una animación anterior, que ya no está.
+        if m.ruta == *ruta
+            && let Some(cuadro) = a.tomar()
+        {
+            m.completa = Completa::Lista(girado(&cuadro, m.giro));
+            self.cuadro = Some(cuadro);
+            self.sucia = true;
+        }
+    }
+
+    // --- Acciones ------------------------------------------------------------------------------
+
+    /// `repetida`: la tecla sigue apretada. En ese caso no se saltea ninguna foto.
+    fn mover(&mut self, pasos: isize, repetida: bool) {
+        if self.en_bienvenida() || (repetida && self.esperando.is_some()) {
+            return;
+        }
+        if !self.carpeta_leida {
+            self.movimiento_pendiente = pasos;
+            return;
+        }
+        self.hacia = pasos.signum();
+        let movio = self.galeria.as_mut().is_some_and(|g| g.mover(pasos));
+        self.tras_mover(movio);
+    }
+
+    fn ir_al_extremo(&mut self, final_: bool) {
+        self.hacia = if final_ { -1 } else { 1 };
+        let movio = self.galeria.as_mut().is_some_and(|g| g.ir_al_extremo(final_));
+        self.tras_mover(movio);
+    }
+
+    fn tras_mover(&mut self, movio: bool) {
+        let Some(g) = &self.galeria else { return };
+        let ((n, total), nombre) = (g.posicion(), nombre(g.actual()));
+        self.rotular(format!("{nombre}  ·  {n} / {total}"));
+        _ = self.ventana.titular(&nombre);
+        if movio {
+            self.giro = 0;
+            self.pedir();
+        }
+    }
+
+    /// Un cuarto de vuelta en el sentido de las agujas del reloj. Solo para verla: el archivo no cambia.
+    fn girar(&mut self) {
+        let Some(g) = &self.galeria else { return };
+        if self.error.is_some() {
+            return;
+        }
+        self.giro = (self.giro + 1) % 4;
+        if let Some(m) = self.mostrada.as_mut().filter(|m| m.ruta == g.actual()) {
+            // Se gira ya mismo lo que está a la vista; la versión a la medida justa llega enseguida.
+            let o = Orientacion::NORMAL.girar((self.giro + 4 - m.giro) % 4);
+            m.foto = Arc::new(Foto {
+                mapa: o.copiar(&m.foto.mapa, nucleos()),
+                original: o.dimensiones(m.foto.original.0, m.foto.original.1),
+                ..*m.foto
+            });
+            m.giro = self.giro;
+            let cuadro = self.cuadro.as_ref().filter(|_| m.foto.animada);
+            m.completa = cuadro.map_or(Completa::No, |c| Completa::Lista(girado(c, m.giro)));
+            self.vista = Vista::nueva(self.medidas.interior(), m.foto.original);
+        }
+        self.pedir();
+        self.sucia = true;
+    }
+
+    fn zoom(&mut self, pasos: f64, punto: Option<(f64, f64)>) {
+        self.escalar(self.vista.escala() * PASO_ZOOM.powf(pasos), punto);
+    }
+
+    fn escalar(&mut self, escala: f64, punto: Option<(f64, f64)>) {
+        if self.mostrada.is_none() {
+            return;
+        }
+        let (w, h) = self.interior();
+        self.vista.escalar_en(punto.unwrap_or((w as f64 / 2.0, h as f64 / 2.0)), escala);
+        self.completar();
+        self.rotular(porcentaje(self.vista.escala()));
+    }
+
+    fn rotular(&mut self, texto: String) {
+        self.pedir_letras();
+        self.rotulo = Some((texto, Instant::now() + DURACION_ROTULO));
+        self.sucia = true;
+    }
+
+    /// Pasa de pantalla completa a ventana y al revés, y lo recuerda para la próxima foto.
+    fn alternar(&mut self) -> Res<()> {
+        let completa = !self.ventana.es_completa();
+        self.ventana.poner_completa(completa)?;
+        if !self.en_bienvenida() {
+            preferencias::guardar_modo_ventana(!completa);
+        }
+        Ok(())
+    }
+
+    fn elegir(&mut self) {
+        if !std::mem::replace(&mut self.eligiendo, true) {
+            let (b, de) = (self.buzon.clone(), self.ventana.nombre());
+            std::thread::spawn(move || b.mandar(Mensaje::Eleccion(elegir::elegir(&de))));
+        }
+    }
+
+    fn hacer(&mut self, a: Accion) -> Res<()> {
+        match a {
+            Accion::Alternar => self.alternar()?,
+            Accion::Abrir => self.elegir(),
+            Accion::Girar => self.girar(),
+            Accion::Modo(i) => preferencias::guardar_al_abrir(preferencias::MODOS[i].0),
+            Accion::Cerrar => self.cerrar = true,
+            Accion::Version => {
+                // Zas no se conecta: la página la abre el navegador, y ahí se comparan las versiones.
+                let b = self.buzon.clone();
+                std::thread::spawn(move || {
+                    if !elegir::navegar(textos().pagina_version) {
+                        b.mandar(Mensaje::SinNavegador);
+                    }
+                });
+            }
+        }
+        Ok(())
+    }
+
+    // --- Lo que hace la persona ----------------------------------------------------------------
+
+    fn atender(&mut self, e: Evento) -> Res<()> {
+        match e {
+            Evento::Cerrar => self.cerrar = true,
+            Evento::Pintar => self.sucia |= self.preparado || self.en_bienvenida(),
+            Evento::Medidas => self.cambiar_tamano(),
+            Evento::Tecla { tecla, ctrl, repetida } => self.tecla(tecla, ctrl, repetida)?,
+            Evento::Mover(p) => self.mover_mouse(p)?,
+            Evento::Salir => {
+                self.mover_mouse((-1.0, -1.0))?;
+            }
+            Evento::Apretar(b) => self.apretar(b)?,
+            Evento::Soltar(Boton::Izquierdo) => {
+                let arrastre = self.arrastre.take();
+                if let Some(Arrastre::Salida(_)) = arrastre {
+                    self.salida = Some(Instant::now());
+                    self.alternar()?;
+                } else if arrastre.is_some() && self.en_bienvenida() {
+                    self.elegir();
+                }
+            }
+            Evento::Soltar(_) => {}
+            Evento::Rueda(pasos) => {
+                let p = self.adentro(self.mouse);
+                self.zoom(pasos, Some(p));
+            }
+            Evento::Deslizar(dx, dy) => self.deslizar(dx, dy),
+            Evento::FinDeslizar => self.deslizado = Some((0.0, 0.0)),
+        }
+        Ok(())
+    }
+
+    fn tecla(&mut self, tecla: Tecla, ctrl: bool, repetida: bool) -> Res<()> {
+        if let Some(m) = &mut self.menu {
+            self.sucia = true;
+            match tecla {
+                Tecla::Arriba => m.tecla(false),
+                Tecla::Abajo => m.tecla(true),
+                Tecla::Entrar => {
+                    let accion = m.accion();
+                    self.menu = None;
+                    if let Some(a) = accion {
+                        self.hacer(a)?;
+                    }
+                }
+                _ => self.menu = None,
+            }
+            return Ok(());
+        }
+        match tecla {
+            Tecla::Escape => self.cerrar = true,
+            Tecla::Letra('q' | 'w') if ctrl => self.cerrar = true,
+            Tecla::Letra('o') if ctrl => self.elegir(),
+            Tecla::Siguiente => self.mover(1, repetida),
+            Tecla::Anterior => self.mover(-1, repetida),
+            Tecla::Inicio => self.ir_al_extremo(false),
+            Tecla::Fin => self.ir_al_extremo(true),
+            Tecla::Entrar if self.en_bienvenida() => self.elegir(),
+            Tecla::Letra('+' | '=') => self.zoom(1.0, None),
+            Tecla::Letra('-') => self.zoom(-1.0, None),
+            Tecla::Letra('0') => self.escalar(0.0, None),
+            Tecla::Letra('1') => self.escalar(1.0, None),
+            Tecla::Letra('r') if !ctrl && !repetida => self.girar(),
+            Tecla::Letra('f') if !ctrl && !repetida => self.alternar()?,
+            Tecla::F11 if !repetida => self.alternar()?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// De un punto de la ventana a uno del lugar de la foto.
+    fn adentro(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        (x, y - self.medidas.barra as f64)
+    }
+
+    /// Qué borde se puede agarrar ahí. Solo cuando la ventana no tiene los del escritorio.
+    fn borde(&self, (x, y): (f64, f64)) -> Option<Borde> {
+        let m = &self.medidas;
+        if m.barra == 0 || self.ventana.esta_maximizada() || x < 0.0 || y < 0.0 {
+            return None;
+        }
+        let a = AGARRE * m.densidad;
+        let (izquierda, derecha) = (x < a, x >= m.ancho as f64 - a);
+        let (arriba, abajo) = (y < a, y >= m.alto as f64 - a);
+        Some(match (izquierda, derecha, arriba, abajo) {
+            (true, _, true, _) => Borde::ArribaIzquierda,
+            (_, true, true, _) => Borde::ArribaDerecha,
+            (true, _, _, true) => Borde::AbajoIzquierda,
+            (_, true, _, true) => Borde::AbajoDerecha,
+            (true, ..) => Borde::Izquierda,
+            (_, true, ..) => Borde::Derecha,
+            (_, _, true, _) => Borde::Arriba,
+            (_, _, _, true) => Borde::Abajo,
+            _ => return None,
+        })
+    }
+
+    fn de_barra(&self, (x, y): (f64, f64)) -> Option<DeBarra> {
+        let (barra, ancho) = (self.medidas.barra as f64, self.medidas.ancho as f64);
+        if !(0.0..barra).contains(&y) || x < 0.0 {
+            return None;
+        }
+        DE_BARRA.get(((ancho - x) / (barra * 1.25)) as usize).copied()
+    }
+
+    fn mover_mouse(&mut self, p: (f64, f64)) -> Res<()> {
+        let antes = std::mem::replace(&mut self.mouse, p);
+        if self.medidas.barra > 0 {
+            self.sucia |= self.de_barra(antes) != self.de_barra(p);
+        }
+        let interior = self.adentro(p);
+        if let Some(m) = &mut self.menu {
+            self.sucia |= m.mouse(interior);
+            self.ventana.cursor(None);
+            return Ok(());
+        }
+        let lejos = |a: (f64, f64)| {
+            (interior.0 - a.0).hypot(interior.1 - a.1) >= TOLERANCIA * self.medidas.densidad
+        };
+        match self.arrastre {
+            Some(Arrastre::Foto(a)) => {
+                self.arrastre = Some(Arrastre::Foto(interior));
+                self.vista.arrastrar(interior.0 - a.0, interior.1 - a.1);
+                self.sucia = true;
+            }
+            Some(Arrastre::Ventana(a)) if lejos(a) => {
+                self.arrastre = None;
+                self.ventana.mover()?;
+            }
+            // Si se mueve ya no es un clic, y desde ahí también se puede correr la foto.
+            Some(Arrastre::Salida(a)) if lejos(a) => {
+                self.arrastre = self.arrastrable().then_some(Arrastre::Foto(interior));
+            }
+            None => {
+                let borde = self.borde(p);
+                self.ventana.cursor(borde);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// `true` si hay algo que arrastrar.
+    fn arrastrable(&self) -> bool {
+        self.mostrada.is_some() && !self.vista.esta_ajustada()
+    }
+
+    fn apretar(&mut self, b: Boton) -> Res<()> {
+        let (en_ventana, p) = (self.mouse, self.adentro(self.mouse));
+        if let Some(m) = self.menu.take() {
+            self.sucia = true;
+            // Con cualquier botón: afuera, solo se cierra.
+            return match m.accion() {
+                Some(a) => self.hacer(a),
+                None => Ok(()),
+            };
+        }
+        match b {
+            Boton::Atras => self.mover(-1, false),
+            Boton::Adelante => self.mover(1, false),
+            Boton::Derecho => {
+                self.pedir_letras();
+                let completa = self.ventana.es_completa();
+                self.menu = Some(Menu::nuevo((p.0, p.1.max(0.0)), !self.en_bienvenida(), completa));
+                self.sucia = true;
+            }
+            Boton::Izquierdo => {
+                let ahora = Instant::now();
+                let doble = self.ultimo_clic.take().is_some_and(|(t, a)| {
+                    let d = (en_ventana.0 - a.0).hypot(en_ventana.1 - a.1);
+                    ahora - t < DOBLE_CLIC && d < 2.0 * TOLERANCIA * self.medidas.densidad
+                });
+                if !doble {
+                    self.ultimo_clic = Some((ahora, en_ventana));
+                }
+                if let Some(borde) = self.borde(en_ventana) {
+                    return self.ventana.estirar(borde);
+                }
+                if en_ventana.1 < self.medidas.barra as f64 {
+                    return match self.de_barra(en_ventana) {
+                        Some(DeBarra::Cerrar) => {
+                            self.cerrar = true;
+                            Ok(())
+                        }
+                        Some(DeBarra::Maximizar) => self.ventana.alternar_maximizada(),
+                        Some(DeBarra::Minimizar) => self.ventana.minimizar(),
+                        None if doble => self.ventana.alternar_maximizada(),
+                        None => self.ventana.mover(),
+                    };
+                }
+                if self.salida.take().is_some_and(|t| t.elapsed() < Duration::from_millis(600)) {
+                    return Ok(()); // el segundo clic de un doble clic que ya sirvió para salir
+                }
+                if doble {
+                    if self.vista.esta_ajustada() {
+                        self.escalar(1.0, Some(p));
+                    } else {
+                        self.escalar(0.0, None);
+                    }
+                    return Ok(());
+                }
+                let completa = self.ventana.es_completa();
+                let en_la_foto = self.mostrada.is_some() && self.vista.cae_en_la_foto(p);
+                self.arrastre = if completa && !self.en_bienvenida() && !en_la_foto {
+                    Some(Arrastre::Salida(p))
+                } else if self.arrastrable() {
+                    Some(Arrastre::Foto(p))
+                } else if !completa {
+                    Some(Arrastre::Ventana(p))
+                } else {
+                    None
+                };
+            }
+        }
+        Ok(())
+    }
+
+    fn deslizar(&mut self, dx: f64, dy: f64) {
+        if self.arrastrable() {
+            self.vista.arrastrar(dx, dy);
+            self.deslizado = None;
+            self.sucia = true;
+            return;
+        }
+        let Some((x, y)) = self.deslizado else { return };
+        let (x, y) = (x + dx, y + dy);
+        let paso = x.abs() >= DESLIZAR * self.medidas.densidad && x.abs() > 2.0 * y.abs();
+        self.deslizado = (!paso).then_some((x, y));
+        if paso {
+            self.mover(if x < 0.0 { 1 } else { -1 }, false);
+        }
+    }
+
+    fn cambiar_tamano(&mut self) {
+        let antes = std::mem::replace(&mut self.medidas, self.ventana.medidas());
+        if antes != self.medidas {
+            self.menu = None;
+            self.vista.cambiar_ventana(self.interior());
+            if antes.interior() != self.interior() {
+                self.recargar = Some(Instant::now() + CALMA);
+            }
+        }
+        self.sucia |= self.preparado || self.en_bienvenida();
+    }
+
+    // --- Pintura -------------------------------------------------------------------------------
+
+    /// `false` si todavía no se podía.
+    fn pintar(&mut self) -> Res<bool> {
+        let estreno = !self.preparado && (self.mostrada.is_some() || self.en_bienvenida());
+        if estreno {
+            self.tiempos.marcar("foto");
+        }
+        let ajustada = self.mostrada.as_ref().filter(|m| self.a_medida(m)).map(|m| &m.foto.mapa);
+        let sola = self.menu.is_none() && self.rotulo.is_none() && self.recargar.is_none();
+        // La primera foto ya está escrita, o casi.
+        let mut hecho = None;
+        if let Some((l, lista)) =
+            self.adelanto.take().and_then(|a| a.terminar(ajustada.filter(|_| sola)))
+        {
+            hecho = Some((l, lista));
+        }
+        let (mut l, lista) = match hecho.filter(|(l, _)| l.sirve(&self.medidas)) {
+            Some(h) => h,
+            None => match self.ventana.lienzo()? {
+                Some(l) => (l.con_barra(self.medidas.barra), false),
+                None => return Ok(false),
+            },
+        };
+        self.sucia = false;
+        self.aviso_puesto = self.demora().filter(|t| t.elapsed() >= PACIENCIA);
+        if !lista {
+            self.dibujar_foto(&mut l.interior());
+        }
+        self.dibujar_encima(&mut l.interior());
+        if self.medidas.barra > 0 {
+            self.dibujar_barra(&mut l.cabecera());
+        }
+        if estreno {
+            self.tiempos.marcar("copiada");
+        }
+        self.ventana.presentar(l)?;
+        if estreno {
+            if self.tiempos.archivo.is_some() {
+                self.ventana.asegurar()?;
+                self.tiempos.marcar("entregada");
+                self.tiempos.guardar();
+            }
+            if self.en_bienvenida() {
+                self.bienvenida.get_or_insert_with(Instant::now);
+            }
+        }
+        if (estreno || self.error.is_some()) && !self.en_bienvenida() {
+            self.preparar();
+        }
+        Ok(true)
+    }
+
+    /// ¿Se ve entera, y ya tiene el tamaño justo?
+    fn a_medida(&self, m: &Mostrada) -> bool {
+        let ((w, h), (ow, oh)) = (self.interior(), m.foto.original);
+        self.vista.esta_ajustada() && (m.foto.mapa.ancho, m.foto.mapa.alto) == encajar(ow, oh, w, h)
+    }
+
+    fn dibujar_foto(&self, a: &mut Area) {
+        let Some(m) = &self.mostrada else { return a.vaciar() };
+        let completa = match &m.completa {
+            Completa::Lista(n) => Some(n),
+            _ => None,
+        };
+        let mut lugar = self.vista.rectangulo();
+        if self.a_medida(m) && (completa.is_none() || !m.foto.animada) {
+            // Píxel por píxel.
+            let (w, h) = (m.foto.mapa.ancho, m.foto.mapa.alto);
+            let centro = |hay: usize, foto: usize| ((hay - foto) / 2) as f64;
+            lugar = (centro(a.ancho, w), centro(a.alto, h), w as f64, h as f64);
+            return a.foto(&m.foto.mapa, lugar);
+        }
+        if self.vista.escala() == 1.0 {
+            (lugar.0, lugar.1) = (lugar.0.round(), lugar.1.round());
+        }
+        a.foto(completa.map_or(&m.foto.mapa, |n| n.para(lugar.2)), lugar);
+    }
+
+    fn dibujar_encima(&mut self, a: &mut Area) {
+        let (t, k) = (textos(), self.medidas.densidad);
+        let letra = LETRA * k;
+        let (ancho, alto) = (a.ancho as f64, a.alto as f64);
+        let abajo = alto - 46.0 * k;
+        if self.en_bienvenida() {
+            let (w, h, texto) = logo::medida(a.ancho, k);
+            let desde = self.bienvenida.map(|b| b.elapsed().as_secs_f64());
+            let (dibujo, sigue) =
+                logo::dibujar(desde.unwrap_or(if self.preparado { 9.0 } else { 0.0 }), w, h);
+            let medio = alto * 0.44;
+            if let Some(d) = dibujo {
+                let (x, y) = ((ancho - w as f64) / 2.0, medio - h as f64 / 2.0);
+                a.apoyar(&d, x.round() as isize, y.round() as isize);
+            }
+            if !sigue {
+                (self.bienvenida, self.preparado) = (None, true);
+            }
+            self.letras.globo(a, t.invitacion, letra, medio + texto);
+        } else if let Some(e) = &self.error {
+            self.letras.globo(a, e, letra, alto / 2.0);
+        }
+        if let Some((r, _)) = &self.rotulo {
+            self.letras.globo(a, r, letra, abajo);
+        } else if self.aviso_puesto.is_some() && self.error.is_none() {
+            self.letras.globo(a, t.abriendo, letra, abajo);
+        }
+        if let Some(m) = &mut self.menu {
+            m.pintar(a, &mut self.letras, k);
+        }
+    }
+
+    fn dibujar_barra(&mut self, a: &mut Area) {
+        let (k, alto) = (self.medidas.densidad, a.alto as f64);
+        a.pixeles.as_chunks_mut::<4>().0.fill([0x2b, 0x26, 0x23, 255]);
+        let boton = alto * 1.25;
+        let titulo = self.galeria.as_ref().map_or("Zas".into(), |g| nombre(g.actual()));
+        let lugar = a.ancho as f64 - 6.4 * boton;
+        if lugar > boton {
+            let color = [0xe6, 0xe8, 0xec];
+            self.letras.acortado(a, &titulo, 13.5 * k, color, alto / 2.0, lugar as usize);
+        }
+        let sobre = self.de_barra(self.mouse);
+        for (i, b) in DE_BARRA.into_iter().enumerate() {
+            let x = a.ancho as f64 - (i + 1) as f64 * boton;
+            if x < 0.0 {
+                break;
+            }
+            if sobre == Some(b) {
+                let color = if b == DeBarra::Cerrar { [0xc4, 0x2b, 0x1c] } else { [255; 3] };
+                let opacidad = if b == DeBarra::Cerrar { 1.0 } else { 0.12 };
+                a.caja((x as isize, 0, boton.ceil() as usize, a.alto), 0.0, color, opacidad);
+            }
+            let figura = match b {
+                DeBarra::Cerrar => "M1 1L9 9M9 1L1 9",
+                DeBarra::Maximizar if self.ventana.esta_maximizada() => {
+                    "M1 3.5H6.5V9H1ZM3.5 3.5V1H9V6.5H6.5"
+                }
+                DeBarra::Maximizar => "M1 1H9V9H1Z",
+                DeBarra::Minimizar => "M1 5H9",
+            };
+            let lado = (12.0 * k).round() as usize;
+            let svg = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 12 12'><path d='{figura}' \
+                 fill='none' stroke='#fff' stroke-width='1.1'/></svg>"
+            );
+            if let Some(d) = zas_nucleo::trazar(&svg, lado, lado) {
+                let (dx, dy) = ((boton - lado as f64) / 2.0, (alto - lado as f64) / 2.0);
+                a.apoyar(&d, (x + dx).round() as isize, dy.round() as isize);
+            }
+        }
+    }
+}
+
+fn girado(m: &Mapa, giro: u8) -> Niveles {
+    Niveles::nuevos(Orientacion::NORMAL.girar(giro).copiar(m, nucleos()))
+}

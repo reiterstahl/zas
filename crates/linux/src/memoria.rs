@@ -1,21 +1,27 @@
 //! Memoria compartida con quien maneja la pantalla: la foto se escribe una sola vez.
 
+use crate::evento::Medidas;
+use crate::pintar::{Area, bgrx};
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
-use zas_nucleo::{Cargador, Error, Mapa, Parte, Resultado, marca};
+use std::sync::{Condvar, Mutex, MutexGuard};
+use zas_nucleo::marca::TINTA;
+use zas_nucleo::{Mapa, Parte};
 
 pub struct Lienzo {
     pub archivo: OwnedFd,
     pub ancho: usize,
     pub alto: usize,
+    /// Las primeras filas, que son de la barra de título.
+    barra: usize,
+    /// Para que la ventana sepa cuál es.
+    pub numero: u32,
     pixeles: *mut u8,
 }
 
 impl Lienzo {
-    pub fn nuevo(ancho: usize, alto: usize) -> io::Result<Self> {
+    pub fn nuevo(ancho: usize, alto: usize, numero: u32) -> io::Result<Self> {
         let fd = unsafe { libc::memfd_create(c"zas".as_ptr(), libc::MFD_CLOEXEC) };
         if fd < 0 {
             return Err(io::Error::last_os_error());
@@ -31,43 +37,68 @@ impl Lienzo {
         if p == libc::MAP_FAILED {
             return Err(io::Error::last_os_error());
         }
-        Ok(Self { archivo: archivo.into(), ancho, alto, pixeles: p.cast() })
+        Ok(Self { archivo: archivo.into(), ancho, alto, barra: 0, numero, pixeles: p.cast() })
     }
 
-    pub fn bytes(&self) -> usize {
-        self.ancho * self.alto * 4
+    /// La misma memoria sirve con barra o sin ella.
+    pub fn con_barra(mut self, barra: usize) -> Self {
+        self.barra = barra.min(self.alto);
+        self
     }
 
-    fn filas(&mut self) -> std::slice::ChunksExactMut<'_, u8> {
-        let (ancho, bytes) = (self.ancho, self.bytes());
-        unsafe { std::slice::from_raw_parts_mut(self.pixeles, bytes) }.chunks_exact_mut(ancho * 4)
+    pub fn sirve(&self, m: &Medidas) -> bool {
+        (self.ancho, self.alto, self.barra) == (m.ancho, m.alto, m.barra)
     }
 
-    /// Dónde empieza una foto de ese tamaño, puesta en el centro.
-    fn lugar(&self, (ancho, alto): (usize, usize)) -> (usize, usize) {
-        ((self.ancho - ancho) / 2, (self.alto - alto) / 2)
+    pub fn bytes(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.pixeles, self.ancho * self.alto * 4) }
+    }
+
+    fn partes(&mut self) -> (&mut [u8], &mut [u8]) {
+        let todos =
+            unsafe { std::slice::from_raw_parts_mut(self.pixeles, self.ancho * self.alto * 4) };
+        todos.split_at_mut(self.barra * self.ancho * 4)
+    }
+
+    /// Donde va la foto.
+    pub fn interior(&mut self) -> Area<'_> {
+        let (ancho, alto) = (self.ancho, self.alto - self.barra);
+        Area { ancho, alto, pixeles: self.partes().1 }
+    }
+
+    pub fn cabecera(&mut self) -> Area<'_> {
+        let (ancho, alto) = (self.ancho, self.barra);
+        Area { ancho, alto, pixeles: self.partes().0 }
+    }
+
+    /// Dónde empieza una foto de ese tamaño puesta en el centro, si entra.
+    fn lugar(&self, (ancho, alto): (usize, usize)) -> Option<(usize, usize)> {
+        let libre = |hay: usize, foto: usize| hay.checked_sub(foto).map(|l| l / 2);
+        Some((libre(self.ancho, ancho)?, libre(self.alto - self.barra, alto)?))
     }
 
     /// Algunas filas de la foto, desde la `y`.
-    fn poner(&mut self, foto: (usize, usize), y: usize, pixeles: &[u8]) {
-        let (x, arriba) = self.lugar(foto);
-        let bytes = foto.0 * 4;
-        for (fila, de) in self.filas().skip(arriba + y).zip(pixeles.chunks_exact(bytes)) {
+    fn poner(&mut self, foto: (usize, usize), y: usize, pixeles: &[u8]) -> bool {
+        let Some((x, arriba)) = self.lugar(foto) else { return false };
+        let (bytes, paso) = (foto.0 * 4, self.ancho * 4);
+        let filas = self.partes().1.chunks_exact_mut(paso).skip(arriba + y);
+        for (fila, de) in filas.zip(pixeles.chunks_exact(bytes)) {
             fila[x * 4..][..bytes].copy_from_slice(de);
         }
+        true
     }
 
     /// El fondo, alrededor de la foto.
     fn rodear(&mut self, foto: (usize, usize)) {
-        let (x, y) = self.lugar(foto);
-        let [r, g, b] = marca::TINTA;
-        let tinta = |p: &mut [u8]| p.as_chunks_mut::<4>().0.fill([b, g, r, 255]);
-        for (i, fila) in self.filas().enumerate() {
+        let Some((x, y)) = self.lugar(foto) else { return };
+        let (paso, tinta) = (self.ancho * 4, bgrx(TINTA));
+        for (i, fila) in self.partes().1.chunks_exact_mut(paso).enumerate() {
+            let fila = fila.as_chunks_mut::<4>().0;
             if (y..y + foto.1).contains(&i) {
-                tinta(&mut fila[..x * 4]);
-                tinta(&mut fila[(x + foto.0) * 4..]);
+                fila[..x].fill(tinta);
+                fila[x + foto.0..].fill(tinta);
             } else {
-                tinta(fila);
+                fila.fill(tinta);
             }
         }
     }
@@ -78,23 +109,33 @@ unsafe impl Send for Lienzo {}
 
 impl Drop for Lienzo {
     fn drop(&mut self) {
-        unsafe { libc::munmap(self.pixeles.cast(), self.bytes()) };
+        unsafe { libc::munmap(self.pixeles.cast(), self.ancho * self.alto * 4) };
     }
 }
 
-/// Escribe la primera foto en el lienzo mientras se termina de decodificar. Nadie la ve hasta que está entera.
+/// Escribe la primera foto en el lienzo mientras se termina de decodificar. Nadie la ve hasta que está
+/// entera.
 #[derive(Default)]
 pub struct Adelanto {
     estado: Mutex<Estado>,
-    hay_lienzo: Condvar,
+    hay_lugar: Condvar,
 }
 
 #[derive(Default)]
 struct Estado {
-    lienzo: Option<Lienzo>,
+    lugar: Lugar,
     /// Tamaño de la foto que se viene escribiendo, y cuántas filas van.
     foto: (usize, usize),
     filas: usize,
+}
+
+#[derive(Default)]
+enum Lugar {
+    /// La foto suele empezar a salir antes de que haya dónde ponerla.
+    #[default]
+    Falta,
+    En(Lienzo),
+    Cerrado,
 }
 
 impl Adelanto {
@@ -102,71 +143,53 @@ impl Adelanto {
         self.estado.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Hasta que se llama, las partes esperan.
-    pub fn empezar(&self, lienzo: Lienzo) {
-        self.tomar().lienzo = Some(lienzo);
-        self.hay_lienzo.notify_all();
+    /// Hay que llamarla siempre, aunque no haya lienzo: hasta entonces, la foto espera.
+    pub fn empezar(&self, lienzo: Option<Lienzo>) {
+        self.tomar().lugar = lienzo.map_or(Lugar::Cerrado, Lugar::En);
+        self.hay_lugar.notify_all();
     }
 
     pub fn parte(&self, p: Parte) {
         let mut e = self
-            .hay_lienzo
-            .wait_while(self.tomar(), |e| e.lienzo.is_none())
+            .hay_lugar
+            .wait_while(self.tomar(), |e| matches!(e.lugar, Lugar::Falta))
             .unwrap_or_else(|e| e.into_inner());
         let foto = (p.ancho, p.alto);
-        let Some(l) = e.lienzo.as_mut().filter(|l| foto.0 <= l.ancho && foto.1 <= l.alto) else {
-            return;
-        };
-        l.poner(foto, p.y, p.pixeles);
-        e.foto = foto;
-        e.filas += p.pixeles.len() / (p.ancho * 4);
-    }
-
-    /// Completa lo que falte: solo el fondo, si la foto ya llegó entera por partes. Devuelve cuántas filas ahorró.
-    pub fn terminar(&self, m: &Mapa) -> usize {
-        let mut e = self.tomar();
-        let foto = (m.ancho, m.alto);
-        let entera = e.foto == foto && e.filas == m.alto;
-        let Some(l) = e.lienzo.as_mut().filter(|l| foto.0 <= l.ancho && foto.1 <= l.alto) else {
-            return 0;
-        };
-        if !entera {
-            l.poner(foto, 0, &m.bgrx);
+        if let Lugar::En(l) = &mut e.lugar
+            && l.poner(foto, p.y, p.pixeles)
+        {
+            e.foto = foto;
+            e.filas += p.pixeles.len() / (p.ancho * 4);
         }
-        l.rodear(foto);
-        if entera { m.alto } else { 0 }
     }
-}
 
-/// Empieza a leer la foto. Las partes van al adelanto y, cuando está, llega entera por el canal.
-pub fn leer(ruta: PathBuf, tamano: (usize, usize)) -> (Arc<Adelanto>, impl FnOnce() -> Resultado) {
-    let adelanto = Arc::new(Adelanto::default());
-    let (tx, rx) = mpsc::channel();
-    let a = adelanto.clone();
-    let cargador = Cargador::con_adelanto(move || _ = tx.send(()), move |p| a.parte(p));
-    cargador.pedir(vec![ruta.clone()], tamano, marca::TINTA, 0);
-    let esperar = move || {
-        _ = rx.recv();
-        cargador.obtener(&ruta).unwrap_or(Err(Error::Danada))
-    };
-    (adelanto, esperar)
+    /// Devuelve el lienzo. Con una foto que entre, ya terminado: si llegó toda por partes, solo le falta
+    /// el fondo.
+    pub fn terminar(&self, foto: Option<&Mapa>) -> Option<(Lienzo, bool)> {
+        let mut e = self.tomar();
+        let Lugar::En(mut l) = std::mem::replace(&mut e.lugar, Lugar::Cerrado) else { return None };
+        let Some(m) = foto else { return Some((l, false)) };
+        let medida = (m.ancho, m.alto);
+        let entera = e.foto == medida && e.filas == m.alto;
+        let lista = entera || l.poner(medida, 0, &m.bgrx);
+        if lista {
+            l.rodear(medida);
+        }
+        Some((l, lista))
+    }
 }
 
 #[cfg(test)]
 mod pruebas {
     use super::*;
 
-    fn pixeles(l: &mut Lienzo) -> Vec<u8> {
-        l.filas().flat_map(|f| f.to_vec()).collect()
-    }
-
     #[test]
     fn por_partes_desordenadas_queda_igual_que_de_una_vez() {
         let foto = Mapa { ancho: 5, alto: 7, bgrx: (0..140).collect() };
-        for (ancho, alto) in [(5, 7), (8, 7), (5, 12), (16, 9)] {
+        for (ancho, alto, barra) in [(5, 7, 0), (8, 7, 0), (5, 12, 3), (16, 9, 1)] {
             let final_de = |partes: &[(usize, usize)]| {
                 let a = Adelanto::default();
-                a.empezar(Lienzo::nuevo(ancho, alto).unwrap());
+                a.empezar(Some(Lienzo::nuevo(ancho, alto, 0).unwrap().con_barra(barra)));
                 for &(y, hasta) in partes {
                     a.parte(Parte {
                         ancho: 5,
@@ -175,28 +198,26 @@ mod pruebas {
                         pixeles: &foto.bgrx[y * 20..hasta * 20],
                     });
                 }
-                let ahorradas = a.terminar(&foto);
-                (pixeles(a.tomar().lienzo.as_mut().unwrap()), ahorradas)
+                let (l, lista) = a.terminar(Some(&foto)).unwrap();
+                assert!(lista && a.terminar(None).is_none());
+                l.bytes().to_vec()
             };
-            let (bien, _) = final_de(&[]);
-            assert_eq!(final_de(&[(4, 7), (0, 2), (2, 4)]), (bien.clone(), 7));
-            assert_eq!(final_de(&[(4, 7), (0, 2)]), (bien.clone(), 0), "faltan filas");
-            let tinta = bien
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .filter(|p| p[3] == 255 && p[0] == marca::TINTA[2])
-                .count();
-            assert!(tinta >= ancho * alto - 35);
+            let bien = final_de(&[]);
+            assert_eq!(final_de(&[(4, 7), (0, 2), (2, 4)]), bien);
+            assert_eq!(final_de(&[(4, 7), (0, 2)]), bien, "faltan filas");
+            assert!(bien[..barra * ancho * 4].iter().all(|&b| b == 0), "la barra no se toca");
+            let tinta = bien.as_chunks::<4>().0.iter().filter(|p| **p == bgrx(TINTA)).count();
+            assert_eq!(tinta, ancho * (alto - barra) - 35);
         }
     }
 
     #[test]
     fn una_foto_que_no_entra_no_se_escribe() {
         let a = Adelanto::default();
-        a.empezar(Lienzo::nuevo(4, 4).unwrap());
+        a.empezar(Some(Lienzo::nuevo(4, 4, 0).unwrap()));
         a.parte(Parte { ancho: 5, alto: 1, y: 0, pixeles: &[9; 20] });
-        assert_eq!(a.terminar(&Mapa { ancho: 5, alto: 1, bgrx: vec![9; 20] }), 0);
-        assert!(pixeles(a.tomar().lienzo.as_mut().unwrap()).iter().all(|&b| b == 0));
+        let (l, lista) = a.terminar(Some(&Mapa { ancho: 5, alto: 1, bgrx: vec![9; 20] })).unwrap();
+        assert!(!lista && l.bytes().iter().all(|&b| b == 0));
+        a.parte(Parte { ancho: 1, alto: 1, y: 0, pixeles: &[9; 4] });
     }
 }

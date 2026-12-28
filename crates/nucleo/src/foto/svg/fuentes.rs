@@ -12,7 +12,67 @@ pub(super) fn del_sistema() -> Database {
     for carpeta in carpetas() {
         buscar(&carpeta, 0, &mut rutas);
     }
-    leer(&rutas)
+    let mut todas = leer(&rutas);
+    if !cfg!(any(windows, target_os = "macos")) {
+        nombrar_genericas(&mut todas);
+    }
+    todas
+}
+
+/// «sans-serif» y las demás no son fuentes, sino un pedido. En Windows y en Mac, Arial y sus pares
+/// siempre están; en Linux depende de la distribución.
+fn nombrar_genericas(todas: &mut Database) {
+    let familias: std::collections::HashSet<String> =
+        todas.faces().flat_map(|c| c.families.iter().map(|f| f.0.clone())).collect();
+    let primera = |de: &[&str]| de.iter().find(|f| familias.contains(**f)).map(|f| f.to_string());
+    const SANS: [&str; 10] = [
+        "Noto Sans",
+        "Adwaita Sans",
+        "Cantarell",
+        "Ubuntu",
+        "Ubuntu Sans",
+        "Liberation Sans",
+        "Arimo",
+        "DejaVu Sans",
+        "FreeSans",
+        "Arial",
+    ];
+    const SERIF: [&str; 7] = [
+        "Noto Serif",
+        "Liberation Serif",
+        "Tinos",
+        "DejaVu Serif",
+        "FreeSerif",
+        "Times New Roman",
+        "Noto Sans",
+    ];
+    const FIJA: [&str; 9] = [
+        "Noto Sans Mono",
+        "Adwaita Mono",
+        "Ubuntu Mono",
+        "Ubuntu Sans Mono",
+        "Liberation Mono",
+        "Cousine",
+        "DejaVu Sans Mono",
+        "FreeMono",
+        "Courier New",
+    ];
+    // Con cualquier letra se entiende mejor que sin ninguna.
+    let alguna = || todas.faces().next().and_then(|c| Some(c.families.first()?.0.clone()));
+    let sans = primera(&SANS).or_else(alguna);
+    let serif = primera(&SERIF).or_else(|| sans.clone());
+    let fija = primera(&FIJA).or_else(|| sans.clone());
+    if let Some(f) = sans {
+        todas.set_cursive_family(f.clone());
+        todas.set_fantasy_family(f.clone());
+        todas.set_sans_serif_family(f);
+    }
+    if let Some(f) = serif {
+        todas.set_serif_family(f);
+    }
+    if let Some(f) = fija {
+        todas.set_monospace_family(f);
+    }
 }
 
 fn carpetas() -> Vec<PathBuf> {

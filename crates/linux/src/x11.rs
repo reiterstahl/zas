@@ -1,121 +1,521 @@
-//! Con X11, o con Wayland a través de Xwayland.
+//! La ventana con X11, o con Wayland a través de Xwayland.
 
-use crate::memoria::{Lienzo, leer};
-use crate::tiempos::Tiempos;
-use std::error::Error;
-use std::path::PathBuf;
-use x11rb::connection::Connection;
+use crate::evento::{Borde, Boton, Evento, Medidas, Res, Ventana};
+use crate::memoria::Lienzo;
+use crate::{preferencias, teclado};
+use std::os::fd::{AsRawFd, RawFd};
+use std::time::Instant;
+use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::Event;
+use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::shm::ConnectionExt as _;
 use x11rb::protocol::xproto::*;
+use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
-use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT};
-use zas_nucleo::marca;
 
-const ESC: u8 = 9;
+/// Cómo se llama en las preferencias.
+const LUGAR: &str = "ventana-x11";
+const MINIMO: (u16, u16) = (240, 180);
 
 x11rb::atom_manager! {
     Nombres: PedidoDeNombres {
-        WM_PROTOCOLS, WM_DELETE_WINDOW, UTF8_STRING,
-        _NET_WM_NAME, _NET_WM_STATE, _NET_WM_STATE_FULLSCREEN,
+        WM_PROTOCOLS, WM_DELETE_WINDOW, UTF8_STRING, _NET_WM_NAME, _NET_WM_PID,
+        _NET_WM_STATE, _NET_WM_STATE_FULLSCREEN, _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ,
+        _NET_WM_MOVERESIZE, _NET_FRAME_EXTENTS, _NET_WM_WINDOW_TYPE, _NET_WM_WINDOW_TYPE_NORMAL,
     }
 }
 
-pub fn mostrar(ruta: PathBuf, mut tiempos: Tiempos) -> Result<(), Box<dyn Error>> {
-    let (con, pantalla) = x11rb::connect(None)?;
-    let nombres = Nombres::new(&con)?;
-    let raiz = &con.setup().roots[pantalla];
-    if raiz.root_depth != 24 {
-        return Err(format!("la pantalla usa {} bits por color", raiz.root_depth).into());
+pub struct X11 {
+    con: RustConnection,
+    nombres: Nombres,
+    raiz: Window,
+    ventana: Window,
+    gc: Gcontext,
+    /// Izquierda, arriba, ancho y alto del monitor donde está el mouse.
+    monitor: [i32; 4],
+    medidas: Medidas,
+    completa: bool,
+    maximizada: bool,
+    /// Ya se puede pintar: lo de antes se pierde.
+    expuesta: bool,
+    /// El servidor todavía está leyendo el último lienzo.
+    leyendo: bool,
+    /// Los que tiene el servidor, con su número allá.
+    lienzos: Vec<(Lienzo, u32)>,
+    ultimo: u32,
+    con_memoria: bool,
+    simbolos: GetKeyboardMappingReply,
+    /// La última tecla que se soltó. Al repetir, X11 manda soltar y apretar en el mismo instante.
+    soltada: Option<(u8, u32)>,
+    /// Dónde está el mouse en la pantalla.
+    mouse: (i16, i16),
+}
+
+impl X11 {
+    pub fn conectar(en_ventana: bool) -> Res<Self> {
+        let (con, pantalla) = x11rb::connect(None)?;
+        let raiz = con.setup().roots[pantalla].root;
+        let (r, minimo) = (&con.setup().roots[pantalla], con.setup().min_keycode);
+        let entera = [0, 0, r.width_in_pixels as i32, r.height_in_pixels as i32];
+        // Todas las preguntas juntas, para esperar una sola vez.
+        let nombres = Nombres::new(&con)?;
+        let mouse = con.query_pointer(raiz)?;
+        let teclas = con.setup().max_keycode - minimo + 1;
+        let simbolos = con.get_keyboard_mapping(minimo, teclas)?;
+        let monitores = con.extension_information("RANDR")?;
+        let monitores = monitores.map(|_| con.randr_get_monitors(raiz, true)).transpose()?;
+        let mouse = mouse.reply()?;
+        let monitores =
+            monitores.and_then(|m| m.reply().ok()).map(|m| m.monitors).unwrap_or_default();
+        let monitores: Vec<_> = monitores
+            .iter()
+            .map(|m| [m.x as i32, m.y as i32, m.width as i32, m.height as i32])
+            .filter(|m| m[2] > 0 && m[3] > 0)
+            .collect();
+        let adentro = |m: &&[i32; 4]| {
+            let (x, y) = (mouse.root_x as i32, mouse.root_y as i32);
+            (m[0]..m[0] + m[2]).contains(&x) && (m[1]..m[1] + m[3]).contains(&y)
+        };
+        let monitor = *monitores.iter().find(adentro).or(monitores.first()).unwrap_or(&entera);
+        let mut este = Self {
+            nombres: nombres.reply()?,
+            simbolos: simbolos.reply()?,
+            con_memoria: con
+                .extension_information(x11rb::protocol::shm::X11_EXTENSION_NAME)?
+                .is_some(),
+            con,
+            raiz,
+            ventana: 0,
+            gc: 0,
+            monitor,
+            medidas: Medidas { ancho: 0, alto: 0, barra: 0, densidad: 1.0 },
+            completa: !en_ventana,
+            maximizada: false,
+            expuesta: false,
+            leyendo: false,
+            lienzos: Vec::new(),
+            ultimo: 0,
+            soltada: None,
+            mouse: (mouse.root_x, mouse.root_y),
+        };
+        let [_, _, w, h] = if en_ventana { este.lugar() } else { monitor };
+        (este.medidas.ancho, este.medidas.alto) = (w as usize, h as usize);
+        Ok(este)
     }
-    let (ancho, alto) = (raiz.width_in_pixels, raiz.height_in_pixels);
-    let destino = (ancho as usize, alto as usize);
-    tiempos.marcar("conectado");
-    let titulo = ruta.file_name().unwrap_or_default().to_string_lossy().into_owned() + " - Zas";
-    let (adelanto, esperar) = leer(ruta, destino);
 
-    let (ventana, gc, memoria) = (con.generate_id()?, con.generate_id()?, con.generate_id()?);
-    let [r, g, b] = marca::TINTA.map(u32::from);
-    let opciones = CreateWindowAux::new()
-        .background_pixel(r << 16 | g << 8 | b)
-        .event_mask(EventMask::EXPOSURE | EventMask::KEY_PRESS | EventMask::STRUCTURE_NOTIFY);
-    con.create_window(
-        COPY_DEPTH_FROM_PARENT,
-        ventana,
-        raiz.root,
-        0,
-        0,
-        ancho,
-        alto,
-        0,
-        WindowClass::INPUT_OUTPUT,
-        COPY_FROM_PARENT,
-        &opciones,
-    )?;
-    con.create_gc(gc, ventana, &CreateGCAux::new().graphics_exposures(0))?;
-    let nombres = nombres.reply()?;
-    let modo = PropMode::REPLACE;
-    con.change_property8(modo, ventana, AtomEnum::WM_CLASS, AtomEnum::STRING, b"zas\0Zas\0")?;
-    con.change_property8(
-        modo,
-        ventana,
-        nombres._NET_WM_NAME,
-        nombres.UTF8_STRING,
-        titulo.as_bytes(),
-    )?;
-    let completa = [nombres._NET_WM_STATE_FULLSCREEN];
-    con.change_property32(modo, ventana, nombres._NET_WM_STATE, AtomEnum::ATOM, &completa)?;
-    let cerrar = [nombres.WM_DELETE_WINDOW];
-    con.change_property32(modo, ventana, nombres.WM_PROTOCOLS, AtomEnum::ATOM, &cerrar)?;
-    con.map_window(ventana)?;
-    con.flush()?;
-    tiempos.marcar("ventana");
+    /// Donde quedó la última vez si se alcanza a ver; si no, en el medio del monitor.
+    fn lugar(&self) -> [i32; 4] {
+        let [mx, my, mw, mh] = self.monitor;
+        let se_ve = |l: &[i32; 4]| {
+            let medio = l[0] + l[2] / 2;
+            l[2] <= mw
+                && l[3] <= mh
+                && (mx..mx + mw).contains(&medio)
+                && (my..my + mh).contains(&(l[1] + 10))
+        };
+        let medio = [mx + mw / 6, my + mh / 6, mw * 2 / 3, mh * 2 / 3];
+        let [x, y, w, h] = preferencias::lugar(LUGAR).filter(se_ve).unwrap_or(medio);
+        [x, y, w.max(MINIMO.0 as i32), h.max(MINIMO.1 as i32)]
+    }
 
-    let lienzo = Lienzo::nuevo(destino.0, destino.1)?;
-    con.shm_attach_fd(memoria, lienzo.archivo.try_clone()?, true)?;
-    adelanto.empezar(lienzo);
-    tiempos.marcar("memoria");
-    let foto = esperar().map_err(|e| format!("{e:?}"))?;
-    tiempos.marcar("foto");
-    adelanto.terminar(&foto.mapa);
-    tiempos.marcar("copiada");
+    /// Pide algo a quien maneja las ventanas.
+    fn pedir(&self, que: Atom, datos: [u32; 5]) -> Res<()> {
+        let e = ClientMessageEvent::new(32, self.ventana, que, datos);
+        let a = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        self.con.send_event(false, self.raiz, a, e)?;
+        Ok(())
+    }
 
-    let (mut medida, mut entregada) = ((ancho, alto), false);
-    loop {
-        match con.wait_for_event()? {
-            Event::ConfigureNotify(e) => medida = (e.width, e.height),
+    /// Puntos por pulgada que eligió la persona, sobre los 96 de siempre.
+    fn densidad(&self) -> Option<f64> {
+        let p = self.con.get_property(
+            false,
+            self.raiz,
+            AtomEnum::RESOURCE_MANAGER,
+            AtomEnum::STRING,
+            0,
+            1 << 16,
+        );
+        let p = p.ok()?.reply().ok()?;
+        let texto = String::from_utf8_lossy(&p.value).into_owned();
+        let dpi = texto.lines().find_map(|r| r.strip_prefix("Xft.dpi:"))?;
+        Some((dpi.trim().parse::<f64>().ok()? / 96.0).clamp(1.0, 4.0))
+    }
+
+    fn leer_estado(&mut self) -> Res<()> {
+        let n = &self.nombres;
+        let p = self
+            .con
+            .get_property(false, self.ventana, n._NET_WM_STATE, AtomEnum::ATOM, 0, 64)?
+            .reply()?;
+        let puestos: Vec<u32> = p.value32().map(|v| v.collect()).unwrap_or_default();
+        self.completa = puestos.contains(&n._NET_WM_STATE_FULLSCREEN);
+        self.maximizada = puestos.contains(&n._NET_WM_STATE_MAXIMIZED_VERT)
+            && puestos.contains(&n._NET_WM_STATE_MAXIMIZED_HORZ);
+        Ok(())
+    }
+
+    fn tecla(&self, codigo: u8, estado: u16) -> Option<crate::evento::Tecla> {
+        let codigo = codigo as u32;
+        if let Some(t) = teclado::numerico(codigo.checked_sub(8)?) {
+            return Some(t);
+        }
+        let por_tecla = self.simbolos.keysyms_per_keycode as usize;
+        let desde =
+            (codigo as usize).checked_sub(self.con.setup().min_keycode as usize)? * por_tecla;
+        let s = self.simbolos.keysyms.get(desde..desde + por_tecla)?;
+        let (grupo, mayusculas) = ((estado >> 13 & 3) as usize, (estado & 1) as usize);
+        // Si en este idioma no hay nada que sirva, vale lo que tenga la tecla en el primero.
+        [grupo * 2 + mayusculas, grupo * 2, mayusculas, 0]
+            .into_iter()
+            .find_map(|i| teclado::por_numero(*s.get(i)?))
+    }
+
+    fn atender(&mut self, e: Event, llegaron: &mut Vec<Evento>) -> Res<()> {
+        let boton = |b: u8| match b {
+            1 => Some(Boton::Izquierdo),
+            3 => Some(Boton::Derecho),
+            8 => Some(Boton::Atras),
+            9 => Some(Boton::Adelante),
+            _ => None,
+        };
+        match e {
             Event::Expose(e) if e.count == 0 => {
-                let centro = |ventana: u16, foto: u16| (ventana as i32 - foto as i32) / 2;
-                con.shm_put_image(
-                    ventana,
-                    gc,
-                    ancho,
-                    alto,
-                    0,
-                    0,
-                    ancho,
-                    alto,
-                    centro(medida.0, ancho) as i16,
-                    centro(medida.1, alto) as i16,
-                    24,
-                    ImageFormat::Z_PIXMAP.into(),
-                    false,
-                    memoria,
-                    0,
-                )?;
-                con.sync()?;
-                if !entregada {
-                    tiempos.marcar("entregada");
-                    tiempos.guardar();
-                    entregada = true;
+                self.expuesta = true;
+                llegaron.push(Evento::Pintar);
+            }
+            Event::ShmCompletion(_) => self.leyendo = false,
+            Event::ConfigureNotify(e) if e.window == self.ventana => {
+                let nueva = (e.width.max(1) as usize, e.height.max(1) as usize);
+                if nueva != (self.medidas.ancho, self.medidas.alto) {
+                    (self.medidas.ancho, self.medidas.alto) = nueva;
+                    llegaron.push(Evento::Medidas);
                 }
             }
-            Event::KeyPress(e) if e.detail == ESC => return Ok(()),
-            Event::ClientMessage(e) if e.data.as_data32()[0] == nombres.WM_DELETE_WINDOW => {
-                return Ok(());
+            Event::PropertyNotify(e) if e.atom == self.nombres._NET_WM_STATE => {
+                self.leer_estado()?;
+                llegaron.push(Evento::Medidas);
             }
-            Event::Error(e) => return Err(format!("{e:?}").into()),
+            Event::MappingNotify(_) => {
+                let (min, max) = (self.con.setup().min_keycode, self.con.setup().max_keycode);
+                self.simbolos = self.con.get_keyboard_mapping(min, max - min + 1)?.reply()?;
+            }
+            Event::KeyPress(e) => {
+                let repetida = self.soltada.take() == Some((e.detail, e.time));
+                let ctrl = e.state.contains(KeyButMask::CONTROL);
+                if let Some(tecla) = self.tecla(e.detail, e.state.into()) {
+                    llegaron.push(Evento::Tecla { tecla, ctrl, repetida });
+                }
+            }
+            Event::KeyRelease(e) => self.soltada = Some((e.detail, e.time)),
+            Event::ButtonPress(e) => {
+                self.mouse = (e.root_x, e.root_y);
+                llegaron.push(Evento::Mover((e.event_x as f64, e.event_y as f64)));
+                llegaron.extend(match e.detail {
+                    4 => Some(Evento::Rueda(1.0)),
+                    5 => Some(Evento::Rueda(-1.0)),
+                    b => boton(b).map(Evento::Apretar),
+                });
+            }
+            Event::ButtonRelease(e) => {
+                llegaron.push(Evento::Mover((e.event_x as f64, e.event_y as f64)));
+                llegaron.extend(boton(e.detail).map(Evento::Soltar));
+            }
+            Event::MotionNotify(e) => {
+                self.mouse = (e.root_x, e.root_y);
+                llegaron.push(Evento::Mover((e.event_x as f64, e.event_y as f64)));
+            }
+            Event::LeaveNotify(_) => llegaron.push(Evento::Salir),
+            Event::ClientMessage(e) if e.data.as_data32()[0] == self.nombres.WM_DELETE_WINDOW => {
+                llegaron.push(Evento::Cerrar);
+            }
+            // Nada de lo que falla después de crear la ventana impide seguir viendo fotos.
+            Event::Error(e) if self.leyendo => {
+                eprintln!("X11: {e:?}");
+                (self.leyendo, self.con_memoria) = (false, false);
+                llegaron.push(Evento::Pintar);
+            }
             _ => {}
         }
+        Ok(())
+    }
+}
+
+impl Ventana for X11 {
+    fn medidas(&self) -> Medidas {
+        self.medidas
+    }
+
+    fn es_completa(&self) -> bool {
+        self.completa
+    }
+
+    fn esta_maximizada(&self) -> bool {
+        self.maximizada
+    }
+
+    fn crear(&mut self, titulo: &str) -> Res<()> {
+        let [x, y, ..] = if self.completa { self.monitor } else { self.lugar() };
+        let (w, h) = (self.medidas.ancho as u16, self.medidas.alto as u16);
+        (self.ventana, self.gc) = (self.con.generate_id()?, self.con.generate_id()?);
+        let (con, n) = (&self.con, &self.nombres);
+        let raiz =
+            con.setup().roots.iter().find(|r| r.root == self.raiz).ok_or("no hay pantalla")?;
+        let [r, g, b] = zas_nucleo::marca::TINTA.map(u32::from);
+        let mut opciones = CreateWindowAux::new()
+            .background_pixel(r << 16 | g << 8 | b)
+            .border_pixel(0)
+            .event_mask(
+                EventMask::EXPOSURE
+                    | EventMask::KEY_PRESS
+                    | EventMask::KEY_RELEASE
+                    | EventMask::BUTTON_PRESS
+                    | EventMask::BUTTON_RELEASE
+                    | EventMask::POINTER_MOTION
+                    | EventMask::LEAVE_WINDOW
+                    | EventMask::PROPERTY_CHANGE
+                    | EventMask::STRUCTURE_NOTIFY,
+            );
+        // Con 30 bits por color hay que pedir aparte una de 24.
+        let mut visual = raiz.root_visual;
+        if raiz.root_depth != 24 {
+            let de_24 = raiz.allowed_depths.iter().find(|d| d.depth == 24);
+            let v =
+                de_24.and_then(|d| d.visuals.iter().find(|v| v.class == VisualClass::TRUE_COLOR));
+            visual = v.ok_or("la pantalla no tiene color de 24 bits")?.visual_id;
+            let mapa = con.generate_id()?;
+            con.create_colormap(ColormapAlloc::NONE, mapa, self.raiz, visual)?;
+            opciones = opciones.colormap(mapa);
+        }
+        let clase = WindowClass::INPUT_OUTPUT;
+        con.create_window(
+            24,
+            self.ventana,
+            self.raiz,
+            x as i16,
+            y as i16,
+            w,
+            h,
+            0,
+            clase,
+            visual,
+            &opciones,
+        )?;
+        con.create_gc(self.gc, self.ventana, &CreateGCAux::new().graphics_exposures(0))?;
+        let modo = PropMode::REPLACE;
+        let (v, atomo) = (self.ventana, AtomEnum::ATOM);
+        con.change_property8(modo, v, AtomEnum::WM_CLASS, AtomEnum::STRING, b"zas\0Zas\0")?;
+        con.change_property32(modo, v, n.WM_PROTOCOLS, atomo, &[n.WM_DELETE_WINDOW])?;
+        con.change_property32(modo, v, n._NET_WM_PID, AtomEnum::CARDINAL, &[std::process::id()])?;
+        con.change_property32(
+            modo,
+            v,
+            n._NET_WM_WINDOW_TYPE,
+            atomo,
+            &[n._NET_WM_WINDOW_TYPE_NORMAL],
+        )?;
+        if self.completa {
+            con.change_property32(modo, v, n._NET_WM_STATE, atomo, &[n._NET_WM_STATE_FULLSCREEN])?;
+        }
+        // Lugar y tamaño elegidos por la persona, y el mínimo.
+        let mut medidas = [0u32; 18];
+        medidas[0] = 1 | 2 | 16;
+        (medidas[5], medidas[6]) = (MINIMO.0 as u32, MINIMO.1 as u32);
+        con.change_property32(
+            modo,
+            v,
+            AtomEnum::WM_NORMAL_HINTS,
+            AtomEnum::WM_SIZE_HINTS,
+            &medidas,
+        )?;
+        self.titular(titulo)?;
+        self.con.map_window(self.ventana)?;
+        self.con.flush()?;
+        self.medidas.densidad = self.densidad().unwrap_or(1.0);
+        Ok(())
+    }
+
+    fn eventos(&mut self, llegaron: &mut Vec<Evento>) -> Res<()> {
+        self.con.flush()?;
+        while let Some(e) = self.con.poll_for_event()? {
+            self.atender(e, llegaron)?;
+        }
+        Ok(())
+    }
+
+    fn fd(&self) -> RawFd {
+        self.con.stream().as_raw_fd()
+    }
+
+    fn plazo(&self) -> Option<Instant> {
+        None
+    }
+
+    fn lista(&self) -> bool {
+        self.expuesta && !self.leyendo
+    }
+
+    fn lienzo(&mut self) -> Res<Option<Lienzo>> {
+        let m = self.medidas;
+        // Solo se pide cuando el servidor ya terminó con el anterior.
+        while let Some((l, memoria)) = self.lienzos.pop() {
+            if (l.ancho, l.alto) == (m.ancho, m.alto) {
+                self.ultimo = memoria;
+                return Ok(Some(l));
+            }
+            if memoria != 0 {
+                self.con.shm_detach(memoria)?;
+            }
+        }
+        let l = Lienzo::nuevo(m.ancho, m.alto, 0)?;
+        self.ultimo = 0;
+        if self.con_memoria {
+            let memoria = self.con.generate_id()?;
+            // En un servidor de otra computadora no se puede compartir memoria.
+            let pedido = self.con.shm_attach_fd(memoria, l.archivo.try_clone()?, false);
+            let anda = match pedido {
+                Ok(p) if self.expuesta => p.check().is_ok(),
+                p => p.is_ok(),
+            };
+            if anda {
+                self.ultimo = memoria;
+            } else {
+                self.con_memoria = false;
+            }
+        }
+        Ok(Some(l))
+    }
+
+    fn presentar(&mut self, l: Lienzo) -> Res<()> {
+        let (w, h) = (l.ancho as u16, l.alto as u16);
+        let formato = ImageFormat::Z_PIXMAP;
+        if self.con_memoria && self.ultimo != 0 {
+            self.con.shm_put_image(
+                self.ventana,
+                self.gc,
+                w,
+                h,
+                0,
+                0,
+                w,
+                h,
+                0,
+                0,
+                24,
+                formato.into(),
+                true,
+                self.ultimo,
+                0,
+            )?;
+            self.leyendo = true;
+        } else {
+            // De a pedazos: hay un tope para lo que se manda de una vez.
+            let filas = ((self.con.maximum_request_bytes() - 64) / (l.ancho * 4)).max(1);
+            for (i, p) in l.bytes().chunks(filas * l.ancho * 4).enumerate() {
+                let alto = (p.len() / (l.ancho * 4)) as u16;
+                let y = (i * filas) as i16;
+                self.con.put_image(formato, self.ventana, self.gc, w, alto, 0, y, 0, 24, p)?;
+            }
+        }
+        self.lienzos.push((l, self.ultimo));
+        self.con.flush()?;
+        Ok(())
+    }
+
+    fn asegurar(&mut self) -> Res<()> {
+        Ok(self.con.sync()?)
+    }
+
+    fn titular(&mut self, titulo: &str) -> Res<()> {
+        let (n, modo) = (&self.nombres, PropMode::REPLACE);
+        self.con.change_property8(
+            modo,
+            self.ventana,
+            n._NET_WM_NAME,
+            n.UTF8_STRING,
+            titulo.as_bytes(),
+        )?;
+        self.con.change_property8(
+            modo,
+            self.ventana,
+            AtomEnum::WM_NAME,
+            n.UTF8_STRING,
+            titulo.as_bytes(),
+        )?;
+        Ok(())
+    }
+
+    fn poner_completa(&mut self, completa: bool) -> Res<()> {
+        if completa {
+            self.recordar();
+        }
+        self.pedir(
+            self.nombres._NET_WM_STATE,
+            [completa.into(), self.nombres._NET_WM_STATE_FULLSCREEN, 0, 1, 0],
+        )?;
+        if !completa {
+            // Si se abrió a pantalla completa, el escritorio no sabe a qué tamaño volver.
+            let [x, y, w, h] = self.lugar();
+            let l = ConfigureWindowAux::new().x(x).y(y).width(w as u32).height(h as u32);
+            self.con.configure_window(self.ventana, &l)?;
+        }
+        self.completa = completa;
+        Ok(())
+    }
+
+    fn alternar_maximizada(&mut self) -> Res<()> {
+        let n = &self.nombres;
+        self.pedir(
+            n._NET_WM_STATE,
+            [2, n._NET_WM_STATE_MAXIMIZED_VERT, n._NET_WM_STATE_MAXIMIZED_HORZ, 1, 0],
+        )
+    }
+
+    fn minimizar(&mut self) -> Res<()> {
+        Ok(())
+    }
+
+    fn mover(&mut self) -> Res<()> {
+        const MOVER: u32 = 8;
+        self.con.ungrab_pointer(x11rb::CURRENT_TIME)?;
+        let (x, y) = (self.mouse.0 as i32 as u32, self.mouse.1 as i32 as u32);
+        self.pedir(self.nombres._NET_WM_MOVERESIZE, [x, y, MOVER, 1, 1])
+    }
+
+    // La barra y los bordes los pone el escritorio.
+    fn estirar(&mut self, _: Borde) -> Res<()> {
+        Ok(())
+    }
+
+    fn cursor(&mut self, _: Option<Borde>) {}
+
+    fn recordar(&self) {
+        if self.completa || self.maximizada || self.ventana == 0 {
+            return;
+        }
+        let lugar = || -> Res<(i32, i32)> {
+            let p = self.con.translate_coordinates(self.ventana, self.raiz, 0, 0)?;
+            let n = &self.nombres;
+            let marco = self.con.get_property(
+                false,
+                self.ventana,
+                n._NET_FRAME_EXTENTS,
+                AtomEnum::CARDINAL,
+                0,
+                4,
+            )?;
+            let (p, marco) = (p.reply()?, marco.reply()?);
+            let marco: Vec<u32> = marco.value32().map(|v| v.collect()).unwrap_or_default();
+            let borde = |i: usize| marco.get(i).map_or(0, |b| *b as i32);
+            Ok((p.dst_x as i32 - borde(0), p.dst_y as i32 - borde(2)))
+        };
+        if let Ok((x, y)) = lugar() {
+            let m = self.medidas;
+            preferencias::guardar_lugar(LUGAR, [x, y, m.ancho as i32, m.alto as i32]);
+        }
+    }
+
+    fn nombre(&self) -> String {
+        format!("x11:{:x}", self.ventana)
     }
 }

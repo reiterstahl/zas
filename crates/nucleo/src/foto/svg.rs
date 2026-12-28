@@ -15,7 +15,10 @@ use std::sync::{LazyLock, Mutex, mpsc};
 use std::time::Duration;
 
 mod fuentes;
+mod propio;
 mod revisar;
+
+pub use propio::{Dibujo, escribir, preparar_letras, trazar};
 
 /// A escala real un SVG no tiene tamaño: se elige uno que alcance para ampliarlo con nitidez.
 const PIXELES: f64 = 32e6;

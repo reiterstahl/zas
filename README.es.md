@@ -11,7 +11,7 @@ Un visor de imágenes sencillo para Windows, Mac y Linux, con una sola obsesión
 
 **[⬇ Descargar Zas 1.5.2 para Windows (.exe, 2,3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Instalar-Zas-1.5.2.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/es/)** · [Para Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.1-mac-beta) · [Para Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-linux-beta) · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Zas-portable-1.5.2.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/es/)** · [Para Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [Para Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-linux-beta) · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Zas-portable-1.5.2.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
@@ -195,7 +195,7 @@ El instalador no tiene firma digital, así que SmartScreen puede mostrar una adv
 
 ### Mac (beta)
 
-Para macOS 12 o posterior, con Apple Silicon o Intel. Descargá `Zas-1.5.1-mac.dmg` desde [la página de la beta](https://github.com/reiterstahl/zas/releases/tag/v1.5.1-mac-beta) y arrastrá Zas a Aplicaciones. La beta no tiene firma de Apple, así que macOS la bloquea la primera vez: el archivo `Leeme - Read me.txt`, dentro de la descarga, explica cómo abrirla.
+Para macOS 12 o posterior, con Apple Silicon o Intel. Descargá `Zas-1.5.2-mac.dmg` desde [la página de la beta](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) y arrastrá Zas a Aplicaciones. La beta no tiene firma de Apple, así que macOS la bloquea la primera vez: el archivo `Leeme - Read me.txt`, dentro de la descarga, explica cómo abrirla.
 
 Se probó en macOS 15 y 26, en las máquinas de GitHub. Las opciones de fondo y el efecto de apertura están solo en Windows por ahora.
 

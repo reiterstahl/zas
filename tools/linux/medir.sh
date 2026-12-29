@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 tools/en-docker.sh cargo build --release --locked -p zas-linux
 [ -f muestras/zas-24mp.jpg ] || tools/en-docker.sh cargo run --release --locked -q -p medidor -- muestras
-docker build -q -t zas-linux-probar tools/linux >/dev/null
+docker build -q --target probar -t zas-linux-probar tools/linux >/dev/null
 salida=.cache/linux; mkdir -p "$salida"
 # dbus no arranca si el usuario no figura en la lista del contenedor.
 echo "zas:x:$(id -u):$(id -g):zas:/tmp/casa:/bin/bash" >"$salida/passwd"

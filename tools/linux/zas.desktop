@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Zas
+GenericName=Image Viewer
+GenericName[es]=Visor de imágenes
+Comment=Opens images in the blink of an eye
+Comment[es]=Abre imágenes en un abrir y cerrar de ojos
+Exec=zas %f
+Icon=zas
+Terminal=false
+StartupWMClass=zas
+Categories=Graphics;2DGraphics;RasterGraphics;Viewer;
+Keywords=photo;picture;image;viewer;foto;imagen;visor;
+MimeType=image/jpeg;image/png;image/apng;image/webp;image/gif;image/bmp;image/svg+xml;

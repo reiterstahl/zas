@@ -154,6 +154,10 @@ impl Niveles {
         Self(todos)
     }
 
+    pub fn uno(m: Mapa) -> Self {
+        Self(vec![m])
+    }
+
     /// El más chico que alcanza para verse con ese ancho.
     pub fn para(&self, ancho: f64) -> &Mapa {
         self.0.iter().rev().find(|m| m.ancho as f64 >= ancho).unwrap_or(&self.0[0])

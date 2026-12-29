@@ -1,13 +1,15 @@
-//! GIF, WebP y PNG animados: un hilo prepara cada cuadro y lo entrega cuando le toca.
+//! GIF, WebP, PNG y SVG animados: un hilo prepara cada cuadro y lo entrega cuando le toca.
 
 use crate::color::Perfil;
+use crate::foto::{Animado, PILA_LARGA};
 use crate::foto::{a_mapa, a_salvo, apoyar, leer, limites};
-use crate::{Error, Mapa, validar_dimensiones};
+use crate::{Error, Mapa, nucleos, validar_dimensiones};
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
 use image::error::{LimitError, LimitErrorKind};
 use image::{AnimationDecoder, Frame, Frames, ImageDecoder, ImageError, ImageFormat, guess_format};
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -15,10 +17,19 @@ use std::time::{Duration, Instant};
 const MUY_RAPIDO: Duration = Duration::from_millis(10);
 const NORMAL: Duration = Duration::from_millis(100);
 
+/// Cada cuánto se mira si un SVG cambió, y hasta qué tamaño se lo dibuja mientras se mueve.
+const PASO: Duration = Duration::from_micros(16_667);
+const LADO_EN_MOVIMIENTO: usize = 3840;
+/// Si un cuadro tarda más que esto, se achican los que siguen; y si no alcanza, se lo deja quieto.
+const LENTO: Duration = Duration::from_millis(40);
+const DEMASIADO_LENTO: Duration = Duration::from_millis(700);
+
 #[derive(Default)]
 struct Estado {
     /// El cuadro que toca ahora, hasta que alguien lo muestre.
     cuadro: Option<Mapa>,
+    /// El lado más largo con el que se la está viendo.
+    lado: usize,
     parar: bool,
 }
 
@@ -26,6 +37,8 @@ struct Estado {
 struct Compartido {
     estado: Mutex<Estado>,
     cambio: Condvar,
+    /// Para abandonar un dibujo por la mitad.
+    cancelar: AtomicBool,
 }
 
 impl Compartido {
@@ -42,7 +55,9 @@ impl Animacion {
     pub fn nueva(ruta: PathBuf, fondo: [u8; 3], avisar: impl Fn() + Send + 'static) -> Self {
         let c = Arc::new(Compartido::default());
         let suyo = c.clone();
-        std::thread::spawn(move || _ = a_salvo(|| reproducir(&suyo, ruta, fondo, avisar)));
+        // La pila larga es para los SVG, que se leen de adentro hacia afuera.
+        let hilo = std::thread::Builder::new().stack_size(PILA_LARGA);
+        _ = hilo.spawn(move || _ = a_salvo(|| reproducir(&suyo, ruta, fondo, avisar)));
         Self(c)
     }
 
@@ -52,11 +67,23 @@ impl Animacion {
         self.0.cambio.notify_all();
         cuadro
     }
+
+    /// Con qué tamaño se la ve ahora, en píxeles: el lado más largo. Un SVG se dibuja a esa medida;
+    /// los demás formatos tienen la suya.
+    pub fn mirar(&self, lado: f64) {
+        let lado = lado.ceil().clamp(1.0, 65536.0) as usize;
+        let mut e = self.0.estado();
+        if e.lado != lado {
+            e.lado = lado;
+            self.0.cambio.notify_all();
+        }
+    }
 }
 
 impl Drop for Animacion {
     fn drop(&mut self) {
         self.0.estado().parar = true;
+        self.0.cancelar.store(true, Relaxed);
         self.0.cambio.notify_all();
     }
 }
@@ -142,6 +169,12 @@ fn reproducir(
     avisar: impl Fn(),
 ) -> Result<(), Error> {
     let datos = leer(&ruta, &|_| !c.estado().parar)?;
+    if let Ok(texto) = std::str::from_utf8(&datos)
+        && let Some(a) = Animado::leer(texto, fondo, &c.cancelar)
+    {
+        drop(datos);
+        return mover(c, &a, avisar);
+    }
     let mut toca = Instant::now();
     loop {
         // Cada vuelta decodifica de nuevo: guardar todo podría ocupar gigas.
@@ -160,17 +193,9 @@ fn reproducir(
             if !esperar_hasta(c, toca) {
                 return Ok(());
             }
-            let mut e = c.estado();
-            // El anterior sigue sin mostrarse: la ventana está ocupada o minimizada.
-            while e.cuadro.is_some() && !e.parar {
-                e = c.cambio.wait(e).unwrap_or_else(|e| e.into_inner());
-            }
-            if e.parar {
+            if !entregar(c, mapa, &avisar) {
                 return Ok(());
             }
-            e.cuadro = Some(mapa);
-            drop(e);
-            avisar();
             vistos += 1;
             // Un atraso chico se recupera; tras una pausa se sigue desde acá, sin correr.
             let ahora = Instant::now();
@@ -178,6 +203,74 @@ fn reproducir(
         }
         if vistos < 2 {
             return Ok(()); // era una imagen quieta
+        }
+    }
+}
+
+/// Deja el cuadro para que lo muestren. `false` si hay que parar.
+fn entregar(c: &Compartido, mapa: Mapa, avisar: &impl Fn()) -> bool {
+    let mut e = c.estado();
+    // El anterior sigue sin mostrarse: la ventana está ocupada o minimizada.
+    while e.cuadro.is_some() && !e.parar {
+        e = c.cambio.wait(e).unwrap_or_else(|e| e.into_inner());
+    }
+    if e.parar {
+        return false;
+    }
+    e.cuadro = Some(mapa);
+    drop(e);
+    avisar();
+    true
+}
+
+/// Mueve un SVG: lo dibuja como está en cada momento, y cuando termina, a la medida justa.
+fn mover(c: &Compartido, a: &Animado, avisar: impl Fn()) -> Result<(), Error> {
+    let inicio = Instant::now();
+    let (mut visto, mut lado_visto) = (String::new(), 0);
+    // Con qué tamaño se dibujó el final.
+    let mut terminado = 0;
+    let mut achicar = 1.0;
+    loop {
+        let t = inicio.elapsed().as_secs_f64();
+        let quieto = t >= a.fin();
+        let lado = {
+            let mut e = c.estado();
+            // Quieto, o sin nadie que lo mire todavía: se espera sin gastar nada.
+            while !e.parar && (e.lado == 0 || (quieto && e.lado == terminado)) {
+                e = c.cambio.wait(e).unwrap_or_else(|e| e.into_inner());
+            }
+            if e.parar {
+                return Ok(());
+            }
+            e.lado
+        };
+        let medida = match quieto {
+            true => lado,
+            false => ((lado.min(LADO_EN_MOVIMIENTO) as f64 * achicar) as usize).max(1),
+        };
+        if quieto {
+            terminado = lado;
+        }
+        let empezo = Instant::now();
+        let texto = a.texto(if quieto { a.fin() } else { t });
+        if texto != visto || medida != lado_visto {
+            let (mapa, _) = a.pintar_texto(&texto, (medida, medida), nucleos(), &c.cancelar)?;
+            (visto, lado_visto) = (texto, medida);
+            let costo = empezo.elapsed();
+            if !entregar(c, mapa, &avisar) {
+                return Ok(());
+            }
+            if !quieto && costo > DEMASIADO_LENTO && a.fin().is_infinite() {
+                return Ok(());
+            }
+            if costo > LENTO && medida > 800 {
+                achicar *= 0.8;
+            }
+        }
+        // Siempre queda un respiro para los demás programas.
+        let descanso = (empezo.elapsed() / 4).max(PASO.saturating_sub(empezo.elapsed()));
+        if !quieto && !esperar_hasta(c, Instant::now() + descanso) {
+            return Ok(());
         }
     }
 }
@@ -279,6 +372,35 @@ mod pruebas {
                 .collect();
             assert_eq!(vistos, [(400, ROJO), (400, VERDE)], "{nombre}");
         }
+    }
+
+    #[test]
+    fn un_svg_se_mueve_a_la_medida_y_al_terminar_espera() {
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 2'><style>\
+            @keyframes a{to{fill:#0f0}} rect{fill:red;animation:a .3s linear forwards}</style>\
+            <rect width='4' height='2'/></svg>";
+        let ruta = poner("mueve.svg", svg.as_bytes());
+        let (tx, rx) = mpsc::channel();
+        let a = Animacion::nueva(ruta.clone(), [0; 3], move || _ = tx.send(()));
+        // Hasta que alguien la mire no hace nada.
+        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+        a.mirar(200.0);
+        let (mut vistos, mut ultimo) = (0, None);
+        while rx.recv_timeout(Duration::from_millis(500)).is_ok() {
+            let m = a.tomar().unwrap();
+            assert_eq!((m.ancho, m.alto), (200, 100));
+            vistos += 1;
+            ultimo = Some(m);
+        }
+        assert!(vistos > 1, "{vistos} cuadros");
+        assert_eq!(ultimo.unwrap().bgrx[..4], [0, 255, 0, 255]);
+        // Al ampliarla, se dibuja de nuevo con más detalle, y una sola vez.
+        a.mirar(400.0);
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(a.tomar().unwrap().ancho, 400);
+        assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
+        drop(a);
+        std::fs::remove_file(ruta).unwrap();
     }
 
     #[test]

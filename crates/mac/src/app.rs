@@ -526,6 +526,10 @@ impl App {
         if !self.visible {
             return;
         }
+        if let Some((_, a)) = &self.animacion {
+            let (_, _, w, h) = self.vista.rectangulo();
+            a.mirar(w.max(h));
+        }
         let mut cargando = self.esperando;
         let mut cuadro = None;
         if let Some(m) = &self.mostrada {

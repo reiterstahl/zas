@@ -13,6 +13,9 @@ moxcms = "0.8"
 turbojpeg = { version = "1.6", default-features = false, features = ["cmake", "require-simd"] }
 png = "0.18"
 resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "raster-images", "system-fonts", "text"] }
+# Las mismas que ya usa resvg, para leer las animaciones de los SVG.
+simplecss = "0.2"
+svgtypes = "0.16"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }

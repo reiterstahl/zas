@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 mod svg;
 
+pub(crate) use svg::{Animado, PILA_LARGA};
 pub use svg::{Dibujo, escribir, preparar_letras, trazar};
 mod webp;
 
@@ -199,7 +200,8 @@ pub fn interpretar(
     } else if svg::es(datos) {
         let o = Orientacion::NORMAL.girar(giro);
         let max = o.dimensiones(destino.0, destino.1);
-        let (mapa, original) = svg::abrir(datos, max, fondo, hilos, permiso)?;
+        let (mapa, original, se_mueve) = svg::abrir(datos, max, fondo, hilos, permiso)?;
+        animada = se_mueve;
         (mapa, original, o, None)
     } else {
         animada = puede_moverse(datos);

@@ -525,13 +525,22 @@ impl App {
         });
     }
 
+    /// Le dice a la animación con qué tamaño se la ve.
+    fn mirar(&self) {
+        if let Some((_, a)) = &self.animacion {
+            let (_, _, w, h) = self.vista.rectangulo();
+            a.mirar(w.max(h));
+        }
+    }
+
     fn avanzar(&mut self) {
         let (Some((ruta, a)), Some(m)) = (&self.animacion, &mut self.mostrada) else { return };
         // El aviso pudo ser de una animación anterior, que ya no está.
         if m.ruta == *ruta
             && let Some(cuadro) = a.tomar()
         {
-            m.completa = Completa::Lista(girado(&cuadro, m.giro));
+            // Un SVG ya viene a la medida: no hace falta tenerlo en varios tamaños.
+            m.completa = Completa::Lista(girado(&cuadro, m.giro, self.vista.rectangulo().2));
             self.cuadro = Some(cuadro);
             self.sucia = true;
         }
@@ -587,7 +596,7 @@ impl App {
             });
             m.giro = self.giro;
             let cuadro = self.cuadro.as_ref().filter(|_| m.foto.animada);
-            m.completa = cuadro.map_or(Completa::No, |c| Completa::Lista(girado(c, m.giro)));
+            m.completa = cuadro.map_or(Completa::No, |c| Completa::Lista(girado(c, m.giro, 0.0)));
             self.vista = Vista::nueva(self.medidas.interior(), m.foto.original);
         }
         self.pedir();
@@ -922,6 +931,7 @@ impl App {
             },
         };
         self.sucia = false;
+        self.mirar();
         self.aviso_puesto = self.demora().filter(|t| t.elapsed() >= PACIENCIA);
         if !lista {
             self.dibujar_foto(&mut l.interior());
@@ -963,12 +973,14 @@ impl App {
             _ => None,
         };
         let mut lugar = self.vista.rectangulo();
-        if self.a_medida(m) && (completa.is_none() || !m.foto.animada) {
+        let justo = (m.foto.mapa.ancho, m.foto.mapa.alto);
+        let cuadro = completa.filter(|_| m.foto.animada).map(|n| n.para(lugar.2));
+        if self.a_medida(m) && cuadro.is_none_or(|c| (c.ancho, c.alto) == justo) {
             // Píxel por píxel.
-            let (w, h) = (m.foto.mapa.ancho, m.foto.mapa.alto);
+            let (w, h) = justo;
             let centro = |hay: usize, foto: usize| ((hay - foto) / 2) as f64;
             lugar = (centro(a.ancho, w), centro(a.alto, h), w as f64, h as f64);
-            return a.foto(&m.foto.mapa, lugar);
+            return a.foto(cuadro.unwrap_or(&m.foto.mapa), lugar);
         }
         if self.vista.escala() == 1.0 {
             (lugar.0, lugar.1) = (lugar.0.round(), lugar.1.round());
@@ -1050,6 +1062,8 @@ impl App {
     }
 }
 
-fn girado(m: &Mapa, giro: u8) -> Niveles {
-    Niveles::nuevos(Orientacion::NORMAL.girar(giro).copiar(m, nucleos()))
+/// `visible`: el ancho con el que se lo va a ver.
+fn girado(m: &Mapa, giro: u8, visible: f64) -> Niveles {
+    let m = Orientacion::NORMAL.girar(giro).copiar(m, nucleos());
+    if m.ancho as f64 <= visible * 1.5 { Niveles::uno(m) } else { Niveles::nuevos(m) }
 }

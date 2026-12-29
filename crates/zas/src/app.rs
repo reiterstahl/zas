@@ -875,6 +875,10 @@ impl App {
             return false;
         };
 
+        if let Some((_, a)) = &self.animacion {
+            let (_, _, w, h) = self.vista.rectangulo();
+            a.mirar(w.max(h).min(gpu.max_lado() as f64));
+        }
         let completa = match &self.mostrada {
             Some(Mostrada { completa: Completa::Pedida(desde, _), .. }) => Some(*desde),
             _ => None,

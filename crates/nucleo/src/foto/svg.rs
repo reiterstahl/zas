@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex, mpsc};
 use std::time::Duration;
 
+mod animado;
 mod fuentes;
 mod propio;
 mod revisar;
@@ -38,7 +39,7 @@ const MAX_NIVELES: usize = 512;
 const MAX_INCRUSTADOS: u8 = 3;
 const PILA: usize = 16 << 20;
 /// Leer es recursivo. Es solo lugar reservado: la memoria se usa si hace falta.
-const PILA_LARGA: usize = 128 << 20;
+pub(crate) const PILA_LARGA: usize = 128 << 20;
 
 /// Se buscan en el sistema recién con el primer texto.
 static FUENTES: LazyLock<usvg::FontdbResolver> =
@@ -50,14 +51,14 @@ pub(super) fn es(datos: &[u8]) -> bool {
     datos.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'<')
 }
 
-/// Dibujado al tamaño con el que entra en `destino`, y su tamaño a escala real.
+/// Dibujado al tamaño con el que entra en `destino`, su tamaño a escala real, y si se mueve.
 pub(super) fn abrir(
     datos: &[u8],
     destino: (usize, usize),
     fondo: [u8; 3],
     hilos: usize,
     permiso: Permiso,
-) -> Result<(Mapa, (usize, usize)), Error> {
+) -> Result<(Mapa, (usize, usize), bool), Error> {
     if datos.len() > MAX_TEXTO {
         return Err(Error::Danada);
     }
@@ -73,7 +74,7 @@ pub(super) fn abrir(
         let cancelar = &cancelar;
         std::thread::Builder::new()
             .stack_size(PILA_LARGA)
-            .spawn_scoped(s, move || _ = tx.send(dibujar(texto, destino, fondo, hilos, cancelar)))
+            .spawn_scoped(s, move || _ = tx.send(primero(texto, destino, fondo, hilos, cancelar)))
             .map_err(|e| Error::Lectura(e.to_string()))?;
         loop {
             match rx.recv_timeout(Duration::from_millis(20)) {
@@ -100,15 +101,18 @@ fn gastar(de: &AtomicU64, cuanto: u64) -> bool {
     de.try_update(Relaxed, Relaxed, |queda| queda.checked_sub(cuanto)).is_ok()
 }
 
-fn leer(texto: &str, nivel: u8, gasto: &Gasto) -> Result<Tree, Error> {
-    let opciones = usvg::roxmltree::ParsingOptions {
+fn opciones_de_xml<'a>() -> usvg::roxmltree::ParsingOptions<'a> {
+    usvg::roxmltree::ParsingOptions {
         allow_dtd: true, // Illustrator lo usa para nombrar sus espacios
         nodes_limit: MAX_NODOS,
         ..Default::default()
-    };
+    }
+}
+
+fn leer(texto: &str, nivel: u8, gasto: &Gasto) -> Result<Tree, Error> {
     // Hay programas que dejan un renglón vacío al comienzo.
     let texto = texto.strip_prefix('\u{feff}').unwrap_or(texto).trim_start();
-    let xml = usvg::roxmltree::Document::parse_with_options(texto, opciones)
+    let xml = usvg::roxmltree::Document::parse_with_options(texto, opciones_de_xml())
         .map_err(|_| Error::Danada)?;
     let piezas = revisar::piezas(&xml).ok_or(Error::Danada)?;
     if !gastar(&gasto.piezas, piezas) {
@@ -139,15 +143,98 @@ fn leer(texto: &str, nivel: u8, gasto: &Gasto) -> Result<Tree, Error> {
     Tree::from_xmltree(&xml, &Options::default(), &fuera).map_err(|_| Error::Danada)
 }
 
-fn dibujar(
+fn arbol(texto: &str) -> Result<Tree, Error> {
+    leer(texto, 0, &Gasto { piezas: 3_000_000.into(), bytes: (1 << 30).into() })
+}
+
+/// Lo primero que se ve: el dibujo, o el comienzo de su animación.
+fn primero(
     texto: &str,
     destino: (usize, usize),
     fondo: [u8; 3],
     hilos: usize,
     cancelar: &AtomicBool,
+) -> Result<(Mapa, (usize, usize), bool), Error> {
+    if let Some(a) = Animado::leer(texto, fondo, cancelar)
+        && let Ok((mapa, original)) = a.pintar(0.0, destino, hilos, cancelar)
+    {
+        return Ok((mapa, original, a.fin() > 0.0));
+    }
+    let (mapa, original) = pintar(&arbol(texto)?, destino, hilos, cancelar, |t| t.papel(fondo))?;
+    Ok((mapa, original, false))
+}
+
+/// Un SVG que se mueve.
+pub(crate) struct Animado {
+    guion: animado::Guion,
+    papel: [u8; 3],
+}
+
+impl Animado {
+    /// Nada si está quieto, o si algo no se puede dibujar: entonces se lo ve quieto.
+    pub fn leer(texto: &str, fondo: [u8; 3], cancelar: &AtomicBool) -> Option<Self> {
+        if !animado::puede_moverse(texto) {
+            return None;
+        }
+        // Los lugares se cuentan desde donde empieza el XML.
+        let texto = texto.strip_prefix('\u{feff}').unwrap_or(texto).trim_start();
+        let guion = {
+            let opciones = opciones_de_xml();
+            let xml = usvg::roxmltree::Document::parse_with_options(texto, opciones).ok()?;
+            revisar::piezas(&xml)?;
+            animado::Guion::leer(texto, &xml, |t| arbol(t).ok())?
+        };
+        // El fondo no puede cambiar en el camino: se elige mirando unos cuadros chiquitos.
+        let dura = if guion.fin.is_finite() { guion.fin } else { 4.0 };
+        let mut tinta = Tinta::default();
+        for t in [None, Some(0.0), Some(dura / 2.0), Some(dura)] {
+            let mut contar = |t: Tinta| {
+                tinta.sumar(t);
+                fondo
+            };
+            pintar(&arbol(&guion.en(t)).ok()?, (96, 96), 1, cancelar, &mut contar).ok()?;
+        }
+        Some(Self { papel: tinta.papel(fondo), guion })
+    }
+
+    /// Cuándo queda quieto, en segundos. Infinito si no termina nunca.
+    pub fn fin(&self) -> f64 {
+        self.guion.fin
+    }
+
+    /// El dibujo en ese instante. Si no cambia, el texto es el mismo.
+    pub fn texto(&self, t: f64) -> String {
+        self.guion.en(Some(t))
+    }
+
+    pub fn pintar(
+        &self,
+        t: f64,
+        destino: (usize, usize),
+        hilos: usize,
+        cancelar: &AtomicBool,
+    ) -> Result<(Mapa, (usize, usize)), Error> {
+        self.pintar_texto(&self.texto(t), destino, hilos, cancelar)
+    }
+
+    pub fn pintar_texto(
+        &self,
+        texto: &str,
+        destino: (usize, usize),
+        hilos: usize,
+        cancelar: &AtomicBool,
+    ) -> Result<(Mapa, (usize, usize)), Error> {
+        pintar(&arbol(texto)?, destino, hilos, cancelar, |_| self.papel)
+    }
+}
+
+fn pintar(
+    arbol: &Tree,
+    destino: (usize, usize),
+    hilos: usize,
+    cancelar: &AtomicBool,
+    papel: impl FnOnce(Tinta) -> [u8; 3],
 ) -> Result<(Mapa, (usize, usize)), Error> {
-    let gasto = Gasto { piezas: 3_000_000.into(), bytes: (1 << 30).into() };
-    let arbol = leer(texto, 0, &gasto)?;
     let (w, h) = (arbol.size().width() as f64, arbol.size().height() as f64);
     let escala = (LADO / w).min(LADO / h).min((PIXELES / (w * h)).sqrt());
     let medida = |x: f64| (x * escala).round().clamp(1.0, LADO) as usize;
@@ -178,14 +265,14 @@ fn dibujar(
         }
         let filas = pixeles.len() / ancho / 4;
         let mut lienzo = PixmapMut::from_bytes(pixeles, ancho as u32, filas as u32).unwrap();
-        resvg::render(&arbol, ts.post_translate(0.0, -(y as f32)), &mut lienzo);
+        resvg::render(arbol, ts.post_translate(0.0, -(y as f32)), &mut lienzo);
         let t = Tinta::contar(pixeles);
         tinta.lock().unwrap().sumar(t);
     });
     if cancelar.load(Relaxed) {
         return Err(Error::Cancelada);
     }
-    let fondo = tinta.into_inner().unwrap().papel(fondo);
+    let fondo = papel(tinta.into_inner().unwrap());
     por_partes(&mut mapa, filas, hilos, |_, pixeles| apoyar(pixeles, fondo));
     Ok((mapa, original))
 }
@@ -622,6 +709,58 @@ mod pruebas {
             let r = ver(&svg, (1920, 1080), 4).map(|f| (f.mapa.ancho, f.mapa.alto));
             println!("{nombre}: {r:?} en {:?}", t.elapsed());
             assert!(t.elapsed() < Duration::from_secs(20), "{nombre}");
+        }
+    }
+
+    #[test]
+    fn muestra_el_comienzo_de_la_animacion() {
+        let svg = con(
+            "<style>@keyframes a{from{transform:translate(50px)}} rect{fill:red;animation:a 1s}\
+             </style><rect width='50' height='50'/>",
+        );
+        let f = ver(&svg, (200, 100), 2).unwrap();
+        assert!(f.animada);
+        assert_eq!((pixel(&f.mapa, 50, 50), pixel(&f.mapa, 150, 50)), ([255; 3], [255, 0, 0]));
+        let a = Animado::leer(&svg, NEGRO, &AtomicBool::new(false)).unwrap();
+        assert_eq!(a.fin(), 1.0);
+        let (m, _) = a.pintar(1.0, (200, 100), 2, &AtomicBool::new(false)).unwrap();
+        assert_eq!((pixel(&m, 50, 50), pixel(&m, 150, 50)), ([255, 0, 0], [255; 3]));
+        // Lo que no se mueve sigue igual que siempre.
+        assert!(!ver(&svg.replace("1s", "0q"), (200, 100), 2).unwrap().animada);
+    }
+
+    /// Para comparar con un navegador: `ZAS_CUADROS=carpeta`, con los `.svg` y `momentos.txt`.
+    #[test]
+    #[ignore]
+    fn cuadros_para_comparar() {
+        let carpeta = std::path::PathBuf::from(std::env::var_os("ZAS_CUADROS").unwrap());
+        let momentos = std::fs::read_to_string(carpeta.join("momentos.txt")).unwrap();
+        for e in std::fs::read_dir(&carpeta).unwrap() {
+            let ruta = e.unwrap().path();
+            if ruta.extension().is_none_or(|e| e != "svg") {
+                continue;
+            }
+            let texto = std::fs::read_to_string(&ruta).unwrap();
+            let t = std::time::Instant::now();
+            let Some(a) = Animado::leer(&texto, [255; 3], &AtomicBool::new(false)) else {
+                println!("{}: quieto", ruta.display());
+                continue;
+            };
+            let leer = t.elapsed();
+            let t = std::time::Instant::now();
+            for m in momentos.split_whitespace() {
+                let nada = AtomicBool::new(false);
+                let (mut f, _) = a.pintar(m.parse().unwrap(), (600, 600), 4, &nada).unwrap();
+                f.bgrx.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
+                let png = image::RgbaImage::from_raw(f.ancho as u32, f.alto as u32, f.bgrx);
+                png.unwrap().save(ruta.with_extension(format!("{m}.zas.png"))).unwrap();
+            }
+            println!(
+                "{}: leer {leer:?}, cuadros {:?}, fin {}",
+                ruta.display(),
+                t.elapsed(),
+                a.fin()
+            );
         }
     }
 

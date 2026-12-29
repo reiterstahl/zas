@@ -268,12 +268,12 @@ De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el v
 |---|---|---|
 | Fotos reales | 129 JPEG de cámaras y celulares reales, comparados con [Pillow](https://python-pillow.org), un decodificador independiente: tamaño, orientación y colores | Coinciden las 129 |
 | Archivos al azar | Más de 27 millones de archivos dañados o inventados contra los decodificadores | Encontró un PNG dañado que podía cerrar Zas. Corregido, y no volvió a fallar |
-| SVG maliciosos | 17 dibujos chicos hechos para agotar la memoria o no terminar nunca, y otros que apuntan a archivos de afuera | Todos rechazados o dibujados en una fracción de segundo, y no se abre nada de afuera |
+| SVG maliciosos | 21 dibujos chicos hechos para agotar la memoria o no terminar nunca, y otros que apuntan a archivos de afuera | Todos rechazados o dibujados en una fracción de segundo, y no se abre nada de afuera |
 | JPEG en paralelo | Cada franja decodificada en varios núcleos contra la misma foto decodificada de corrido | Idénticas, píxel por píxel |
 | Windows real | Instala, abre, amplía, gira, mueve la ventana y desinstala, como lo haría una persona, en Windows Server. HEIC, AVIF, perfiles de color y animaciones, también en Windows 11 | Pasa |
 | Parpadeo | Mira la pantalla durante 48 aperturas, con cada fondo y efecto, y con una tarjeta gráfica lenta | Sin parpadeos |
 | Bibliotecas plantadas | Deja copias de 26 bibliotecas de Windows junto al programa, para ver si Zas carga alguna en vez de las del sistema | Ninguna |
-| Velocidad | La 1.4.0 contra la 1.3.4, en máquinas virtuales de GitHub, desde que se lanza hasta que la foto está en pantalla | Tarda más o menos lo mismo, con y sin el efecto de apertura |
+| Velocidad | La 1.5.0 contra la 1.4.0, en máquinas virtuales de GitHub, desde que se lanza hasta que la foto está en pantalla | Tarda más o menos lo mismo, con y sin el efecto de apertura |
 
 La prueba con archivos al azar se repite todas las semanas. Está todo en este repositorio: en [Compilar](#compilar) se explica cómo repetirla.
 

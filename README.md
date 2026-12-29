@@ -268,12 +268,12 @@ Being fast is worth nothing if a photo looks wrong or a damaged file closes the 
 |---|---|---|
 | Real photos | 129 JPEGs from real cameras and phones, compared with [Pillow](https://python-pillow.org), an independent decoder: size, orientation and colors | All 129 match |
 | Random files | More than 27 million damaged or made-up files thrown at the decoders | Found a damaged PNG that could close Zas. Fixed, and it has not failed since |
-| Malicious SVG | 17 small drawings made to use up the memory or never finish, and others that point to outside files | All rejected or drawn in a fraction of a second, and nothing outside is opened |
+| Malicious SVG | 21 small drawings made to use up the memory or never finish, and others that point to outside files | All rejected or drawn in a fraction of a second, and nothing outside is opened |
 | Parallel JPEG | Every strip and every progressive pass decoded on several cores, against the same photo decoded in order | Identical, pixel by pixel |
 | Real Windows | Installs, opens, zooms, rotates, moves the window and uninstalls, like a person would, on Windows Server. HEIC, AVIF, color profiles and animations, also on Windows 11 | Passes |
 | Flicker | Watches the screen during 48 openings, with every background and effect, and with a slow graphics card | No flicker |
 | Planted libraries | Leaves copies of 26 Windows libraries next to the program, to see whether Zas loads any instead of the system ones | None |
-| Speed | 1.4.0 against 1.3.4, on GitHub virtual machines, from launch to photo on screen | About the same, with and without the opening effect |
+| Speed | 1.5.0 against 1.4.0, on GitHub virtual machines, from launch to photo on screen | About the same, with and without the opening effect |
 
 The random-file test runs again every week. Everything is in this repository: see [Build](#build) to repeat it.
 

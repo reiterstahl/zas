@@ -9,6 +9,14 @@
 
 A simple image viewer for Windows, Mac and Linux with one obsession: showing your photo *now*.
 
+[![Rust](https://img.shields.io/badge/Rust-2024-FF4F2E?style=flat-square&labelColor=343840&logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Windows 10 or later](https://img.shields.io/badge/Windows-10%20%7C%2011-FF4F2E?style=flat-square&labelColor=343840)](https://github.com/reiterstahl/zas/releases/latest)
+[![macOS 12 or later, beta](https://img.shields.io/badge/macOS-12%2B%20beta-FF4F2E?style=flat-square&labelColor=343840&logo=apple&logoColor=white)](https://github.com/reiterstahl/zas/releases)
+[![Linux, beta](https://img.shields.io/badge/Linux-beta-FF4F2E?style=flat-square&labelColor=343840&logo=linux&logoColor=white)](https://github.com/reiterstahl/zas/releases)
+[![Direct3D 11](https://img.shields.io/badge/Graphics-Direct3D%2011-FF4F2E?style=flat-square&labelColor=343840)](https://learn.microsoft.com/windows/win32/direct3d11/atoc-dx-graphics-direct3d-11)
+[![Latest release](https://img.shields.io/github/v/release/reiterstahl/zas?style=flat-square&label=Release&color=FF4F2E&labelColor=343840)](https://github.com/reiterstahl/zas/releases/latest)
+[![License GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-FF4F2E?style=flat-square&labelColor=343840)](LICENSE)
+
 **[⬇ Download Zas 1.5.2 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Instalar-Zas-1.5.2.exe)**
 
 **[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Zas-portable-1.5.2.zip) · [All versions](https://github.com/reiterstahl/zas/releases)

@@ -12,6 +12,7 @@ pub enum Accion {
     AlternarVentana,
     AbrirOtra,
     Girar,
+    Repetir,
     AlternarEfecto,
     Transparencia(u8),
     Color([u8; 3]),
@@ -26,6 +27,8 @@ pub enum Accion {
 pub struct Estado {
     pub hay_foto: bool,
     pub completa: bool,
+    /// Nada si la imagen no se mueve.
+    pub repite: Option<bool>,
     pub efecto: bool,
     pub aspecto: Aspecto,
     pub al_abrir: AlAbrir,
@@ -71,6 +74,9 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     renglon(menu, t.abrir_otra, false, Accion::AbrirOtra)?;
     if e.hay_foto {
         renglon(menu, t.girar, false, Accion::Girar)?;
+    }
+    if let Some(si) = e.repite {
+        renglon(menu, t.repetir, si, Accion::Repetir)?;
     }
     separar()?;
     let s = submenu(t.transparencia)?;

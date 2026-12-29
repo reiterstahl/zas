@@ -410,7 +410,8 @@ impl App {
         self.animacion = ruta.cloned().map(|ruta| {
             let buzon = self.buzon.clone();
             let avisar = move || buzon.enviar(Mensaje::Cuadro);
-            (ruta.clone(), Animacion::nueva(ruta, self.opciones.aspecto.color, avisar))
+            let (fondo, repetir) = (self.opciones.aspecto.color, preferencias::repetir());
+            (ruta.clone(), Animacion::nueva(ruta, fondo, repetir, avisar))
         });
     }
 
@@ -786,6 +787,22 @@ impl App {
         if !guardado {
             self.rotular(textos().sin_guardar.into());
         }
+        self.pintar();
+    }
+
+    /// Nada si la imagen no se mueve.
+    pub fn repite(&self) -> Option<bool> {
+        self.animacion.as_ref()?.1.repite()
+    }
+
+    pub fn alternar_repeticion(&mut self) {
+        let Some((_, a)) = &self.animacion else { return };
+        let guardado = preferencias::guardar_repetir(a.alternar_repeticion());
+        self.rotular(match a.repite() {
+            _ if !guardado => textos().sin_guardar.into(),
+            Some(true) => textos().repite_si.into(),
+            _ => textos().repite_no.into(),
+        });
         self.pintar();
     }
 

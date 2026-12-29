@@ -11,6 +11,7 @@ pub enum Accion {
     Alternar,
     Abrir,
     Girar,
+    Repetir,
     /// Cuál de los modos de abrir.
     Modo(usize),
     Cerrar,
@@ -44,7 +45,8 @@ const FONDO: [u8; 3] = [0x25, 0x28, 0x2f];
 const GRIS: [u8; 3] = [0x9a, 0xa0, 0xaa];
 
 impl Menu {
-    pub fn nuevo(punto: (f64, f64), hay_foto: bool, completa: bool) -> Self {
+    /// `repite`: nada si la imagen no se mueve.
+    pub fn nuevo(punto: (f64, f64), hay_foto: bool, repite: Option<bool>, completa: bool) -> Self {
         let t = textos();
         let accion = |texto: &str, tecla, accion| Renglon::Accion {
             texto: texto.into(),
@@ -59,6 +61,14 @@ impl Menu {
         ];
         if hay_foto {
             r.push(accion(t.girar, "R", Accion::Girar));
+        }
+        if let Some(marcado) = repite {
+            r.push(Renglon::Accion {
+                texto: t.repetir.into(),
+                tecla: "",
+                accion: Accion::Repetir,
+                marcado,
+            });
         }
         r.extend([Renglon::Linea, Renglon::Titulo(t.al_abrir)]);
         let actual = al_abrir();
@@ -190,7 +200,7 @@ mod pruebas {
 
     #[test]
     fn se_recorre_con_el_teclado_y_con_el_mouse() {
-        let mut m = Menu::nuevo((790.0, 590.0), true, false);
+        let mut m = Menu::nuevo((790.0, 590.0), true, None, false);
         assert_eq!(m.accion(), None);
         m.tecla(true);
         assert_eq!(m.accion(), Some(Accion::Alternar));
@@ -212,5 +222,19 @@ mod pruebas {
         m.mouse((x + 3.0, y + AIRE + 3.0 * ALTO + 3.0));
         assert_eq!(m.accion(), None, "la línea no se elige");
         assert!(!m.mouse((x - 5.0, y)));
+    }
+
+    #[test]
+    fn solo_se_ofrece_repetir_lo_que_se_mueve() {
+        let marcas = |repite| -> Vec<bool> {
+            let m = Menu::nuevo((0.0, 0.0), true, repite, false);
+            let de = |r: &Renglon| match r {
+                Renglon::Accion { accion: Accion::Repetir, marcado, .. } => Some(*marcado),
+                _ => None,
+            };
+            m.renglones.iter().filter_map(de).collect()
+        };
+        assert_eq!(marcas(None), []);
+        assert_eq!((marcas(Some(true)), marcas(Some(false))), (vec![true], vec![false]));
     }
 }

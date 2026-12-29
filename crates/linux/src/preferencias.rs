@@ -75,6 +75,19 @@ pub fn guardar_modo_ventana(si: bool) {
     guardar("modo-ventana", if si { "si" } else { "no" });
 }
 
+/// ¿Se repiten las animaciones? Nada si cada imagen hace lo suyo.
+pub fn repetir() -> Option<bool> {
+    match leer("repetir-animacion")?.as_str() {
+        "si" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
+pub fn guardar_repetir(si: Option<bool>) {
+    guardar("repetir-animacion", si.map_or("segun-la-imagen", |s| if s { "si" } else { "no" }));
+}
+
 /// Izquierda, arriba, ancho y alto. X11 y Wayland usan medidas distintas, cada uno guarda la suya.
 pub fn lugar(de: &str) -> Option<[i32; 4]> {
     let n: Vec<i32> = leer(de)?.split(' ').filter_map(|n| n.parse().ok()).collect();

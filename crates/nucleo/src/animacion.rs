@@ -23,6 +23,8 @@ const LADO_EN_MOVIMIENTO: usize = 3840;
 /// Si un cuadro tarda más que esto, se achican los que siguen; y si no alcanza, se lo deja quieto.
 const LENTO: Duration = Duration::from_millis(40);
 const DEMASIADO_LENTO: Duration = Duration::from_millis(700);
+/// Cuánto se ve el final de un SVG que termina antes de volver a empezar.
+const PAUSA: f64 = 1.0;
 
 #[derive(Default)]
 struct Estado {
@@ -30,7 +32,17 @@ struct Estado {
     cuadro: Option<Mapa>,
     /// El lado más largo con el que se la está viendo.
     lado: usize,
+    /// Si se repite sin que nadie lo pida. Nada mientras no se sepa que se mueve.
+    natural: Option<bool>,
+    /// Lo que se eligió, si es otra cosa.
+    pedido: Option<bool>,
     parar: bool,
+}
+
+impl Estado {
+    fn repite(&self) -> bool {
+        self.pedido.or(self.natural).unwrap_or(true)
+    }
 }
 
 #[derive(Default)]
@@ -51,14 +63,37 @@ impl Compartido {
 pub struct Animacion(Arc<Compartido>);
 
 impl Animacion {
-    /// `avisar` se llama, desde otro hilo, cada vez que hay un cuadro para mostrar.
-    pub fn nueva(ruta: PathBuf, fondo: [u8; 3], avisar: impl Fn() + Send + 'static) -> Self {
+    /// `repetir` es lo que se eligió, si no es lo que cada imagen hace sola. `avisar` se llama, desde
+    /// otro hilo, cada vez que hay un cuadro para mostrar.
+    pub fn nueva(
+        ruta: PathBuf,
+        fondo: [u8; 3],
+        repetir: Option<bool>,
+        avisar: impl Fn() + Send + 'static,
+    ) -> Self {
         let c = Arc::new(Compartido::default());
+        c.estado().pedido = repetir;
         let suyo = c.clone();
         // La pila larga es para los SVG, que se leen de adentro hacia afuera.
         let hilo = std::thread::Builder::new().stack_size(PILA_LARGA);
         _ = hilo.spawn(move || _ = a_salvo(|| reproducir(&suyo, ruta, fondo, avisar)));
         Self(c)
+    }
+
+    /// ¿Se repite? Nada si todavía no se sabe que se mueve, o si resultó estar quieta.
+    pub fn repite(&self) -> Option<bool> {
+        let e = self.0.estado();
+        e.natural.map(|_| e.repite())
+    }
+
+    /// Repite si no repetía, y al revés: entonces se detiene al terminar la vuelta. Devuelve lo que
+    /// hay que recordar: nada si es lo que la imagen hace sola.
+    pub fn alternar_repeticion(&self) -> Option<bool> {
+        let mut e = self.0.estado();
+        let nuevo = !e.repite();
+        e.pedido = Some(nuevo).filter(|_| e.natural != Some(nuevo));
+        self.0.cambio.notify_all();
+        e.pedido
     }
 
     /// El cuadro que toca. Mientras nadie lo tome, la animación espera.
@@ -197,12 +232,19 @@ fn reproducir(
                 return Ok(());
             }
             vistos += 1;
+            if vistos == 2 {
+                c.estado().natural = Some(true);
+            }
             // Un atraso chico se recupera; tras una pausa se sigue desde acá, sin correr.
             let ahora = Instant::now();
             toca = if ahora > toca + NORMAL { ahora } else { toca } + dura;
         }
         if vistos < 2 {
             return Ok(()); // era una imagen quieta
+        }
+        let mut e = c.estado();
+        while !e.repite() && !e.parar {
+            e = c.cambio.wait(e).unwrap_or_else(|e| e.into_inner());
         }
     }
 }
@@ -223,36 +265,64 @@ fn entregar(c: &Compartido, mapa: Mapa, avisar: &impl Fn()) -> bool {
     true
 }
 
-/// Mueve un SVG: lo dibuja como está en cada momento, y cuando termina, a la medida justa.
+/// Mueve un SVG: lo dibuja como está en cada momento, y cuando se detiene, a la medida justa.
 fn mover(c: &Compartido, a: &Animado, avisar: impl Fn()) -> Result<(), Error> {
-    let inicio = Instant::now();
+    let fin = a.fin();
+    c.estado().natural = Some(fin.is_infinite());
+    // El momento que se ve es `desde` más lo que pasó a partir de `inicio`.
+    let (mut inicio, mut desde) = (Instant::now(), 0.0);
+    // Dónde se detiene uno que no termina solo.
+    let mut corte = None;
     let (mut visto, mut lado_visto) = (String::new(), 0);
     // Con qué tamaño se dibujó el final.
     let mut terminado = 0;
     let mut achicar = 1.0;
+    let mut pesado = false;
+    let mut e = c.estado();
     loop {
-        let t = inicio.elapsed().as_secs_f64();
-        let quieto = t >= a.fin();
-        let lado = {
-            let mut e = c.estado();
-            // Quieto, o sin nadie que lo mire todavía: se espera sin gastar nada.
-            while !e.parar && (e.lado == 0 || (quieto && e.lado == terminado)) {
-                e = c.cambio.wait(e).unwrap_or_else(|e| e.into_inner());
-            }
-            if e.parar {
-                return Ok(());
-            }
-            e.lado
-        };
-        let medida = match quieto {
-            true => lado,
-            false => ((lado.min(LADO_EN_MOVIMIENTO) as f64 * achicar) as usize).max(1),
-        };
-        if quieto {
-            terminado = lado;
+        if e.parar {
+            return Ok(());
         }
+        let repite = e.repite() && !pesado;
+        let mut t = desde + inicio.elapsed().as_secs_f64();
+        let hasta = if fin.is_finite() {
+            fin
+        } else if repite {
+            // Si estaba detenido, sigue desde donde quedó.
+            if let Some(c) = corte.take().filter(|c| t >= *c) {
+                (inicio, desde, t) = (Instant::now(), c, c);
+            }
+            f64::INFINITY
+        } else {
+            *corte.get_or_insert_with(|| a.corte(t))
+        };
+        let quieto = t >= hasta;
+        let otra_vez = quieto && repite && terminado != 0;
+        if otra_vez && t >= hasta + PAUSA {
+            (inicio, desde, terminado) = (Instant::now(), 0.0, 0);
+            continue;
+        }
+        // Quieto, o sin nadie que lo mire todavía: se espera sin gastar nada.
+        if e.lado == 0 || (quieto && e.lado == terminado) {
+            e = if otra_vez {
+                let falta = Duration::from_secs_f64(hasta + PAUSA - t);
+                c.cambio.wait_timeout(e, falta).unwrap_or_else(|e| e.into_inner()).0
+            } else {
+                c.cambio.wait(e).unwrap_or_else(|e| e.into_inner())
+            };
+            continue;
+        }
+        let lado = e.lado;
+        drop(e);
+        let (medida, momento) = match quieto {
+            // Lo que no termina, justo al final de la vuelta ya está como al principio.
+            true if fin.is_infinite() => (lado, (hasta - 0.001).max(0.0)),
+            true => (lado, hasta),
+            false => (((lado.min(LADO_EN_MOVIMIENTO) as f64 * achicar) as usize).max(1), t),
+        };
+        terminado = if quieto { lado } else { 0 };
         let empezo = Instant::now();
-        let texto = a.texto(if quieto { a.fin() } else { t });
+        let texto = a.texto(momento);
         if texto != visto || medida != lado_visto {
             let (mapa, _) = a.pintar_texto(&texto, (medida, medida), nucleos(), &c.cancelar)?;
             (visto, lado_visto) = (texto, medida);
@@ -260,8 +330,13 @@ fn mover(c: &Compartido, a: &Animado, avisar: impl Fn()) -> Result<(), Error> {
             if !entregar(c, mapa, &avisar) {
                 return Ok(());
             }
-            if !quieto && costo > DEMASIADO_LENTO && a.fin().is_infinite() {
-                return Ok(());
+            if !quieto && costo > DEMASIADO_LENTO && repite {
+                // Ya no hay nada que repetir: llega hasta su final, y si no tiene, queda como está.
+                pesado = true;
+                c.estado().natural = None;
+                if fin.is_infinite() {
+                    return Ok(());
+                }
             }
             if costo > LENTO && medida > 800 {
                 achicar *= 0.8;
@@ -272,6 +347,7 @@ fn mover(c: &Compartido, a: &Animado, avisar: impl Fn()) -> Result<(), Error> {
         if !quieto && !esperar_hasta(c, Instant::now() + descanso) {
             return Ok(());
         }
+        e = c.estado();
     }
 }
 
@@ -333,7 +409,7 @@ mod pruebas {
     fn repite_los_cuadros_en_orden_y_a_su_ritmo() {
         let ruta = poner("dos.gif", &gif(&[ROJO, VERDE], 40));
         let (tx, rx) = mpsc::channel();
-        let a = Animacion::nueva(ruta.clone(), [0; 3], move || _ = tx.send(Instant::now()));
+        let a = Animacion::nueva(ruta.clone(), [0; 3], None, move || _ = tx.send(Instant::now()));
         let mut tiempos = Vec::new();
         for i in 0..6 {
             tiempos.push(rx.recv_timeout(Duration::from_secs(5)).unwrap());
@@ -381,7 +457,7 @@ mod pruebas {
             <rect width='4' height='2'/></svg>";
         let ruta = poner("mueve.svg", svg.as_bytes());
         let (tx, rx) = mpsc::channel();
-        let a = Animacion::nueva(ruta.clone(), [0; 3], move || _ = tx.send(()));
+        let a = Animacion::nueva(ruta.clone(), [0; 3], None, move || _ = tx.send(()));
         // Hasta que alguien la mire no hace nada.
         assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
         a.mirar(200.0);
@@ -415,7 +491,7 @@ mod pruebas {
     fn un_gif_quieto_entrega_su_unico_cuadro_y_termina() {
         let ruta = poner("uno.gif", &gif(&[VERDE], 0));
         let (tx, rx) = mpsc::channel();
-        let a = Animacion::nueva(ruta.clone(), [0; 3], move || _ = tx.send(()));
+        let a = Animacion::nueva(ruta.clone(), [0; 3], None, move || _ = tx.send(()));
         rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(a.tomar().is_some());
         // El hilo terminó y soltó el aviso: no viene nada más.
@@ -437,5 +513,96 @@ mod pruebas {
         let webp = |marcas| [&b"RIFF\0\0\0\0WEBPVP8X\x0A\0\0\0"[..], &[marcas, 0, 0, 0]].concat();
         assert!(puede_moverse(&webp(2)) && !puede_moverse(&webp(0)));
         assert!(!puede_moverse(b"") && !puede_moverse(b"\x89PNG\r\n\x1a\n\0\0"));
+    }
+
+    /// Los colores de los cuadros que llegan hasta que se detiene.
+    fn ver(a: &Animacion, rx: &mpsc::Receiver<()>, cuantos: usize) -> Vec<[u8; 4]> {
+        let mut v = Vec::new();
+        while v.len() < cuantos && rx.recv_timeout(Duration::from_millis(600)).is_ok() {
+            v.push(a.tomar().unwrap().bgrx[..4].try_into().unwrap());
+        }
+        v
+    }
+
+    #[test]
+    fn un_gif_se_detiene_en_el_ultimo_cuadro_y_vuelve_a_empezar_si_se_pide() {
+        const R: [u8; 4] = [0, 0, 255, 255];
+        const V: [u8; 4] = [0, 255, 0, 255];
+        let ruta = poner("una-vez.gif", &gif(&[ROJO, VERDE], 30));
+        let (tx, rx) = mpsc::channel();
+        let a = Animacion::nueva(ruta.clone(), [0; 3], Some(false), move || _ = tx.send(()));
+        assert_eq!(ver(&a, &rx, 9), [R, V], "una sola vuelta");
+        assert_eq!(a.repite(), Some(false));
+        // Es lo que un GIF hace solo: no hay nada que recordar.
+        assert_eq!(a.alternar_repeticion(), None);
+        assert_eq!(a.repite(), Some(true));
+        assert_eq!(ver(&a, &rx, 5), [R, V, R, V, R]);
+        // Termina la vuelta que estaba.
+        assert_eq!(a.alternar_repeticion(), Some(false));
+        assert_eq!(ver(&a, &rx, 9), [V]);
+        drop(a);
+        std::fs::remove_file(ruta).unwrap();
+    }
+
+    #[test]
+    fn una_imagen_quieta_no_ofrece_repetir() {
+        let ruta = poner("quieta.gif", &gif(&[VERDE], 0));
+        let (tx, rx) = mpsc::channel();
+        let a = Animacion::nueva(ruta.clone(), [0; 3], Some(true), move || _ = tx.send(()));
+        assert_eq!(ver(&a, &rx, 9).len(), 1);
+        assert_eq!(a.repite(), None);
+        std::fs::remove_file(ruta).unwrap();
+    }
+
+    fn svg(animacion: &str) -> String {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 2'><style>\
+            @keyframes a{{to{{fill:#0f0}}}} rect{{fill:red;animation:a {animacion}}}</style>\
+            <rect width='4' height='2'/></svg>"
+        )
+    }
+
+    #[test]
+    fn un_svg_que_termina_se_puede_repetir() {
+        let ruta = poner("otra-vez.svg", svg(".2s linear forwards").as_bytes());
+        let (tx, rx) = mpsc::channel();
+        let a = Animacion::nueva(ruta.clone(), [0; 3], None, move || _ = tx.send(()));
+        a.mirar(40.0);
+        let primera = ver(&a, &rx, 999);
+        assert_eq!((a.repite(), primera.last()), (Some(false), Some(&[0, 255, 0, 255])));
+        // Terminó hace rato: vuelve a empezar enseguida, y después de cada final hace una pausa.
+        let empezo = Instant::now();
+        assert_eq!(a.alternar_repeticion(), Some(true));
+        let (mut finales, mut antes) = (0, 0);
+        while finales < 2 {
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let verde = a.tomar().unwrap().bgrx[1];
+            assert!(verde >= antes || antes == 255, "salta de {antes} a {verde}");
+            finales += (verde == 255) as usize;
+            antes = verde;
+        }
+        assert!(empezo.elapsed() >= Duration::from_millis(1350), "{:?}", empezo.elapsed());
+        assert_eq!(a.alternar_repeticion(), None);
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(rx.try_recv().is_err(), "ya no empieza otra vez");
+        drop(a);
+        std::fs::remove_file(ruta).unwrap();
+    }
+
+    #[test]
+    fn un_svg_sin_fin_se_detiene_al_final_de_una_vuelta_y_sigue_si_se_pide() {
+        let ruta = poner("sin-fin.svg", svg(".3s linear infinite").as_bytes());
+        let (tx, rx) = mpsc::channel();
+        let a = Animacion::nueva(ruta.clone(), [0; 3], Some(false), move || _ = tx.send(()));
+        a.mirar(40.0);
+        let vistos = ver(&a, &rx, 999);
+        assert!(vistos.last().unwrap()[1] > 250, "se detuvo en {:?}", vistos.last());
+        assert_eq!(a.repite(), Some(false));
+        assert_eq!(a.alternar_repeticion(), None);
+        assert!(ver(&a, &rx, 40).len() > 1);
+        assert_eq!(a.alternar_repeticion(), Some(false));
+        assert!(ver(&a, &rx, 999).last().unwrap()[1] > 250);
+        drop(a);
+        std::fs::remove_file(ruta).unwrap();
     }
 }

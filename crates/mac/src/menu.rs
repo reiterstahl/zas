@@ -23,6 +23,10 @@ fn renglon(
     r
 }
 
+fn marcar(r: &NSMenuItem, si: bool) {
+    r.setState(if si { NSControlStateValueOn } else { NSControlStateValueOff });
+}
+
 fn nuevo(hilo: MainThreadMarker, titulo: &str) -> Retained<NSMenu> {
     NSMenu::initWithTitle(NSMenu::alloc(hilo), &NSString::from_str(titulo))
 }
@@ -38,22 +42,25 @@ fn version() -> String {
     format!("Zas {} · {}", env!("CARGO_PKG_VERSION"), textos().ver_si_hay_nueva)
 }
 
-pub fn mostrar(lienzo: &Lienzo, e: &NSEvent, hay_foto: bool, completa: bool) {
+pub fn mostrar(lienzo: &Lienzo, e: &NSEvent, hay_foto: bool, repite: Option<bool>) {
     let hilo = lienzo.mtm();
     let (t, sola, cmd) = (textos(), NSEventModifierFlags::empty(), NSEventModifierFlags::Command);
     let m = nuevo(hilo, "Zas");
-    let modo = if completa { t.ver_en_ventana } else { t.ver_completa };
+    let modo = if lienzo.completa() { t.ver_en_ventana } else { t.ver_completa };
     renglon(&m, modo, sel!(zasAlternar:), "f", sola);
     renglon(&m, t.abrir_otra, sel!(zasAbrir:), "o", cmd);
     if hay_foto {
         renglon(&m, t.girar, sel!(zasGirar:), "r", sola);
+    }
+    if let Some(si) = repite {
+        marcar(&renglon(&m, t.repetir, sel!(zasRepetir:), "", sola), si);
     }
     m.addItem(&NSMenuItem::separatorItem(hilo));
     let modos = nuevo(hilo, t.al_abrir);
     for (i, (texto, modo)) in t.modos.into_iter().zip(MODOS).enumerate() {
         let r = renglon(&modos, texto, sel!(zasModo:), "", sola);
         r.setTag(i as isize);
-        r.setState(if al_abrir() == modo { NSControlStateValueOn } else { NSControlStateValueOff });
+        marcar(&r, al_abrir() == modo);
     }
     colgar(&m, &modos);
     m.addItem(&NSMenuItem::separatorItem(hilo));

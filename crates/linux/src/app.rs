@@ -521,7 +521,8 @@ impl App {
         self.cuadro = None;
         self.animacion = ruta.cloned().map(|ruta| {
             let b = self.buzon.clone();
-            (ruta.clone(), Animacion::nueva(ruta, TINTA, move || b.mandar(Mensaje::Cuadro)))
+            let avisar = move || b.mandar(Mensaje::Cuadro);
+            (ruta.clone(), Animacion::nueva(ruta, TINTA, preferencias::repetir(), avisar))
         });
     }
 
@@ -544,6 +545,19 @@ impl App {
             self.cuadro = Some(cuadro);
             self.sucia = true;
         }
+    }
+
+    /// Nada si la imagen no se mueve.
+    fn repite(&self) -> Option<bool> {
+        self.animacion.as_ref()?.1.repite()
+    }
+
+    fn alternar_repeticion(&mut self) {
+        let Some((_, a)) = &self.animacion else { return };
+        preferencias::guardar_repetir(a.alternar_repeticion());
+        let t = textos();
+        let texto = if a.repite() == Some(true) { t.repite_si } else { t.repite_no };
+        self.rotular(texto.into());
     }
 
     // --- Acciones ------------------------------------------------------------------------------
@@ -645,6 +659,7 @@ impl App {
             Accion::Alternar => self.alternar()?,
             Accion::Abrir => self.elegir(),
             Accion::Girar => self.girar(),
+            Accion::Repetir => self.alternar_repeticion(),
             Accion::Modo(i) => preferencias::guardar_al_abrir(preferencias::MODOS[i].0),
             Accion::Cerrar => self.cerrar = true,
             Accion::Version => {
@@ -824,7 +839,8 @@ impl App {
             Boton::Derecho => {
                 self.pedir_letras();
                 let completa = self.ventana.es_completa();
-                self.menu = Some(Menu::nuevo((p.0, p.1.max(0.0)), !self.en_bienvenida(), completa));
+                let (p, hay_foto) = ((p.0, p.1.max(0.0)), !self.en_bienvenida());
+                self.menu = Some(Menu::nuevo(p, hay_foto, self.repite(), completa));
                 self.sucia = true;
             }
             Boton::Izquierdo => {

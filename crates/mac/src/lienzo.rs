@@ -138,8 +138,9 @@ define_class!(
 
         #[unsafe(method(rightMouseDown:))]
         fn menu(&self, e: &NSEvent) {
-            let hay_foto = con_app(|a| !a.en_bienvenida()) == Some(true);
-            menu::mostrar(self, e, hay_foto, self.completa());
+            let como_esta = con_app(|a| (!a.en_bienvenida(), a.repite()));
+            let (hay_foto, repite) = como_esta.unwrap_or_default();
+            menu::mostrar(self, e, hay_foto, repite);
         }
 
         /// Con la rueda, zoom. Con dos dedos, correr la foto ampliada o pasar a la siguiente.
@@ -252,6 +253,11 @@ define_class!(
             con_app(App::girar);
         }
 
+        #[unsafe(method(zasRepetir:))]
+        fn repetir(&self, _: &NSMenuItem) {
+            con_app(App::alternar_repeticion);
+        }
+
         #[unsafe(method(zasModo:))]
         fn modo(&self, renglon: &NSMenuItem) {
             if let Some(m) = MODOS.get(renglon.tag() as usize) {
@@ -297,7 +303,7 @@ impl Lienzo {
         (p.x * k, (self.bounds().size.height - p.y) * k)
     }
 
-    fn completa(&self) -> bool {
+    pub fn completa(&self) -> bool {
         con_app(|a| a.ventana.es_completa()) == Some(true)
     }
 

@@ -6,6 +6,7 @@
 use crate::capas::{Altura, Capas, Cuadro};
 use crate::idioma::{no_se_pudo_abrir, nombre, porcentaje, textos};
 use crate::imagen::{self, Imagen};
+use crate::preferencias;
 use crate::tiempos::Tiempos;
 use crate::ventana::Ventana;
 use dispatch2::{DispatchQueue, DispatchTime};
@@ -328,9 +329,12 @@ impl App {
             return;
         }
         self.cuadro = None;
-        self.animacion = ruta
-            .cloned()
-            .map(|ruta| (ruta.clone(), Animacion::nueva(ruta, TINTA, || enviar(Mensaje::Cuadro))));
+        self.animacion = ruta.cloned().map(|ruta| {
+            (
+                ruta.clone(),
+                Animacion::nueva(ruta, TINTA, preferencias::repetir(), || enviar(Mensaje::Cuadro)),
+            )
+        });
     }
 
     fn avanzar(&mut self) {
@@ -344,6 +348,19 @@ impl App {
             self.cuadro = Some(cuadro);
             self.pintar();
         }
+    }
+
+    /// Nada si la imagen no se mueve.
+    pub fn repite(&self) -> Option<bool> {
+        self.animacion.as_ref()?.1.repite()
+    }
+
+    pub fn alternar_repeticion(&mut self) {
+        let Some((_, a)) = &self.animacion else { return };
+        preferencias::guardar_repetir(a.alternar_repeticion());
+        let t = textos();
+        let texto = if a.repite() == Some(true) { t.repite_si } else { t.repite_no };
+        self.avisar(texto);
     }
 
     // --- Acciones ------------------------------------------------------------------------------

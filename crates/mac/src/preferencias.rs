@@ -36,6 +36,20 @@ pub fn guardar_modo_ventana(si: bool) {
     NSUserDefaults::standardUserDefaults().setBool_forKey(si, ns_string!("ModoVentana"));
 }
 
+/// ¿Se repiten las animaciones? Nada si cada imagen hace lo suyo.
+pub fn repetir() -> Option<bool> {
+    match NSUserDefaults::standardUserDefaults().integerForKey(ns_string!("RepetirAnimacion")) {
+        1 => Some(true),
+        2 => Some(false),
+        _ => None,
+    }
+}
+
+pub fn guardar_repetir(si: Option<bool>) {
+    let n = si.map_or(0, |s| if s { 1 } else { 2 });
+    NSUserDefaults::standardUserDefaults().setInteger_forKey(n, ns_string!("RepetirAnimacion"));
+}
+
 /// Dónde quedó la ventana la última vez, barra de título incluida.
 pub fn lugar() -> Option<NSRect> {
     let texto = NSUserDefaults::standardUserDefaults().stringForKey(ns_string!("Ventana"))?;

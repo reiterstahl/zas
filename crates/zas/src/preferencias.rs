@@ -11,6 +11,7 @@ const CLAVE: PCWSTR = w!("Software\\Zas");
 const EFECTO: PCWSTR = w!("EfectoApertura");
 const MODO: PCWSTR = w!("ModoVentana");
 const AL_ABRIR: PCWSTR = w!("AlAbrir");
+const REPETIR: PCWSTR = w!("RepetirAnimacion");
 const IDIOMA: PCWSTR = w!("Idioma");
 const COLOR: PCWSTR = w!("ColorFondo");
 const TRANSPARENCIA: PCWSTR = w!("Transparencia");
@@ -88,6 +89,15 @@ pub fn al_abrir() -> AlAbrir {
 
 pub fn guardar_al_abrir(m: AlAbrir) -> bool {
     guardar(AL_ABRIR, REG_DWORD, &(m as u32))
+}
+
+/// ¿Se repiten las animaciones? Nada si cada imagen hace lo suyo.
+pub fn repetir() -> Option<bool> {
+    leer::<u32>(REPETIR).filter(|n| *n < 2).map(|n| n == 1)
+}
+
+pub fn guardar_repetir(si: Option<bool>) -> bool {
+    guardar(REPETIR, REG_DWORD, &si.map_or(2u32, |s| s as u32))
 }
 
 pub fn idioma() -> Idioma {

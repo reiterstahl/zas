@@ -219,6 +219,11 @@ impl Animado {
         self.guion.fin
     }
 
+    /// El próximo final de una vuelta, si no termina nunca.
+    pub fn corte(&self, t: f64) -> f64 {
+        self.guion.corte(t)
+    }
+
     /// El dibujo en ese instante. Si no cambia, el texto es el mismo.
     pub fn texto(&self, t: f64) -> String {
         self.guion.en(Some(t))

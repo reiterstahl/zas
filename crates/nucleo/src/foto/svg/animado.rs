@@ -33,6 +33,8 @@ pub(super) struct Guion {
     piezas: Vec<Pieza>,
     /// En segundos. Infinito si no termina nunca.
     pub fin: f64,
+    /// Desde cuándo se repite lo que no termina, y cuánto dura cada vuelta.
+    ciclo: (f64, f64),
 }
 
 #[derive(Default)]
@@ -101,6 +103,21 @@ impl Tiempo {
             Self::Css(u) if u.en_pausa => 0.0,
             Self::Css(u) if u.dura > 0.0 && u.veces > 0.0 => (u.espera + u.dura * u.veces).max(0.0),
             Self::Css(u) => u.espera.max(0.0),
+        }
+    }
+
+    /// Desde cuándo se repite, y cuánto dura cada vuelta. Si termina, no hay vueltas que contar.
+    fn ciclo(&self) -> (f64, f64) {
+        let fin = self.fin();
+        match self {
+            _ if fin.is_finite() => (fin, 0.0),
+            // Recién vuelve a estar como al principio después de ir y volver.
+            Self::Css(u) => (u.espera.max(0.0), u.dura * if u.alterna { 2.0 } else { 1.0 }),
+            Self::Smil(s) => match s.comienzos[..] {
+                [] => (0.0, 0.0),
+                [a] => (a.max(0.0), s.dura),
+                [a, b, ..] => (a.max(0.0), b - a),
+            },
         }
     }
 }
@@ -179,6 +196,14 @@ fn de_fabrica(propiedad: &str) -> &'static str {
 }
 
 impl Guion {
+    /// El próximo final de una vuelta completa, para lo que no termina solo.
+    pub fn corte(&self, t: f64) -> f64 {
+        let (desde, dura) = self.ciclo;
+        let vueltas = if dura > 0.0 { ((t - desde) / dura).floor().max(0.0) + 1.0 } else { 0.0 };
+        let corte = desde + dura * vueltas;
+        if corte.is_finite() { corte.max(t) } else { t }
+    }
+
     /// `medir` lee un dibujo, para saber cuánto ocupa cada pieza. Nada si no hay qué mover, o si
     /// conviene dejarlo quieto.
     pub fn leer(
@@ -292,7 +317,11 @@ impl Guion {
 
         let fin = listas.iter().flat_map(|p| &p.cambios).flat_map(|c| &c.pistas);
         let fin = fin.map(|p| p.tiempo.fin()).fold(0.0, f64::max);
-        let mut guion = Self { fijo, piezas: listas, fin };
+        let ciclos = listas.iter().flat_map(|p| &p.cambios).flat_map(|c| &c.pistas);
+        let ciclo = ciclos
+            .map(|p| p.tiempo.ciclo())
+            .fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1)));
+        let mut guion = Self { fijo, piezas: listas, fin, ciclo };
         if por_medir {
             guion.ubicar(xml, &reglas, &nodos_y_lugares, medir);
         }

@@ -31,6 +31,9 @@ public static class W {
 '@
 [void][W]::SetProcessDPIAware()
 $raiz = Split-Path $PSScriptRoot; $cap = Join-Path $raiz 'capturas'
+# Instala y desinstala: en una máquina que ya tiene Zas se lo llevaría.
+if ((Test-Path "$env:LOCALAPPDATA\Programs\Zas") -or (Test-Path C:\fotos)) { throw 'esta máquina ya tiene Zas, o una carpeta C:\fotos' }
+. $PSScriptRoot\probar-comun.ps1
 New-Item -ItemType Directory -Force $cap, C:\fotos | Out-Null
 $P = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 $script:fallas = 0
@@ -57,7 +60,7 @@ function Pref($n, $v) {
   if (-not (Test-Path HKCU:\Software\Zas)) { New-Item HKCU:\Software\Zas | Out-Null }
   Set-ItemProperty HKCU:\Software\Zas $n $v -Type DWord }
 function Abre($opciones = '') {
-  Start-Process $zas -ArgumentList "$opciones `"C:\fotos\foto 1.png`""
+  Toma-Frente; Start-Process $zas -ArgumentList "$opciones `"C:\fotos\foto 1.png`""
   $h = Espera; Start-Sleep -Milliseconds 1800; $h }
 function Cierra {
   Tecla 0x1B
@@ -71,12 +74,8 @@ $g.FillRectangle([Drawing.Brushes]::Red, 600, 600, 300, 300); $g.Dispose()
 $b.Save('C:\fotos\foto 1.png'); $b.Dispose()
 
 # Detrás de todo, un verde conocido.
-$fondo = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-Command', @'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 0; $f.WindowState = 2; $f.ShowInTaskbar = $false
-$f.BackColor = [Drawing.Color]::FromArgb(0, 200, 0); [Windows.Forms.Application]::Run($f)
-'@
-Start-Sleep 4
+Pon-Fondo; Start-Sleep 3; Guarda-Preferencias
+try {
 $x = 12; $my = [int]($P.Height / 2); $mx = [int]($P.Width / 2)
 Write-Host "Pantalla $($P.Width)x$($P.Height); $((Get-CimInstance Win32_VideoController).Name -join ', '); $([Environment]::OSVersion.Version)"
 Exige (Cerca (Punto $x $my) 0 200 0) 'fondo verde de prueba'
@@ -124,7 +123,7 @@ function Reabre($ruta) {
 New-Item -ItemType Directory -Force C:\fotos\reabrir | Out-Null
 $a = 'C:\fotos\reabrir\a.png'; $vecina = 'C:\fotos\reabrir\b.png'
 GuardaCentro $a ([Drawing.Brushes]::Red); GuardaCentro $vecina ([Drawing.Brushes]::Blue)
-Start-Process $zas -ArgumentList $a
+Toma-Frente; Start-Process $zas -ArgumentList $a
 $h = Espera; Start-Sleep -Milliseconds 1800
 Tecla 0x31
 Exige (Cerca (Punto ($mx + 170) $my) 255 0 0) 'primera a escala real'
@@ -149,7 +148,7 @@ foreach ($d in $plantadas) { Copy-Item "$env:SystemRoot\System32\$d.dll" $portat
 Write-Host "Copias junto al programa: $((Get-ChildItem $portatil *.dll).Count)"
 foreach ($modo in '', '--pintor traslucido', '--efecto 200') {
   # La carpeta de trabajo también es la de las copias, como al abrir una foto desde el Explorador.
-  Start-Process "$portatil\zas.exe" -ArgumentList "$modo `"C:\fotos\foto 1.png`"" -WorkingDirectory $portatil
+  Toma-Frente; Start-Process "$portatil\zas.exe" -ArgumentList "$modo `"C:\fotos\foto 1.png`"" -WorkingDirectory $portatil
   $h = Espera; Start-Sleep -Milliseconds 2500
   $todas = (Get-Process zas).Modules | ForEach-Object FileName
   $ajenas = $todas | Where-Object { $_ -like "$portatil\*.dll" }
@@ -173,10 +172,10 @@ Cierra
 # --- Efecto: compositor, recorrido y relevo sin saltos
 Remove-Item C:\fotos\t.txt -ErrorAction SilentlyContinue
 [void][W]::SetCursorPos(200, $my)
-Start-Process $zas -ArgumentList '--efecto 300 --tiempos C:\fotos\t.txt "C:\fotos\foto 1.png"' -Wait
+Toma-Frente; Start-Process $zas -ArgumentList '--efecto 300 --tiempos C:\fotos\t.txt "C:\fotos\foto 1.png"' -Wait
 $t = Get-Content C:\fotos\t.txt; Write-Host $t
 Exige ($t -match 'vuelo_compositor') 'el efecto lo hace el compositor'
-Start-Process $zas -ArgumentList '--efecto 3000 "C:\fotos\foto 1.png"'
+Toma-Frente; Start-Process $zas -ArgumentList '--efecto 3000 "C:\fotos\foto 1.png"'
 $null = Espera; $reloj = [Diagnostics.Stopwatch]::StartNew(); $serie = @(); $n = 0
 while ($reloj.ElapsedMilliseconds -lt 4500) {
   $serie += (Punto $x 12).G
@@ -201,7 +200,7 @@ function Clic($cx, $cy, $veces = 1) {
   [void][W]::SetCursorPos($cx, $cy)
   foreach ($k in 1..$veces) { [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 60 }
   Start-Sleep -Milliseconds 800 }
-Start-Process $zas -ArgumentList 'C:\fotos\giro\giro.png'; $h = Espera; Start-Sleep -Milliseconds 1800
+Toma-Frente; Start-Process $zas -ArgumentList 'C:\fotos\giro\giro.png'; $h = Espera; Start-Sleep -Milliseconds 1800
 $vueltas = 'rojo fondo azul fondo', 'fondo rojo fondo azul', 'azul fondo rojo fondo', 'fondo azul fondo rojo', 'rojo fondo azul fondo'
 foreach ($k in 0..4) { $l = Lados; Exige ($l -eq $vueltas[$k]) "tras $k R: $l"; if ($k -eq 1) { Foto 6-girada }; if ($k -lt 4) { Tecla 0x52 } }
 Clic ($mx - 100) $my; Exige (Completa $h) 'un clic en la foto no sale de la pantalla completa'
@@ -246,12 +245,16 @@ Exige (Cerca (Punto $x $my) 0 0 0) 'y se ve en el momento'; Foto 12-sin-transpar
 Cierra
 
 # --- Asociación y desinstalación
-Exige ([W]::AbreComo('Zas.PNG', 'C:\fotos\foto 1.png')) 'Windows conoce el tipo Zas.PNG'; $h = Espera; Start-Sleep 1
+Toma-Frente; Exige ([W]::AbreComo('Zas.PNG', 'C:\fotos\foto 1.png')) 'Windows conoce el tipo Zas.PNG'; $h = Espera; Start-Sleep 1
 Exige ([W]::Titulo($h) -eq 'foto 1.png - Zas') "abre por asociación: $([W]::Titulo($h))"
 Start-Process "$env:LOCALAPPDATA\Programs\Zas\Desinstalar.exe" '/S' -Wait; Start-Sleep 4
 Exige (-not (Get-Process zas -ErrorAction SilentlyContinue)) 'el desinstalador cierra Zas'
 Exige (-not (Test-Path $zas)) 'desinstala con Zas abierto'
 Exige (-not (Test-Path HKCU:\Software\Zas)) 'no deja preferencias'
 
-Stop-Process $fondo -ErrorAction SilentlyContinue
+} finally {
+  # Si se cortó a la mitad, no queda nada puesto.
+  Get-Process zas -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  if (Test-Path "$env:LOCALAPPDATA\Programs\Zas\Desinstalar.exe") { Start-Process "$env:LOCALAPPDATA\Programs\Zas\Desinstalar.exe" '/S' -Wait; Start-Sleep 3 }
+  Devuelve-Preferencias; Quita-Fondo; Remove-Item C:\fotos -Recurse -Force -ErrorAction SilentlyContinue }
 Write-Host "Fallas: $script:fallas"; exit [Math]::Min($script:fallas, 1)

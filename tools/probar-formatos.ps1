@@ -36,10 +36,10 @@ function Abre($archivo, $intento = 1) {
   # A pantalla completa tapa la barra de tareas, y el teclado es suyo.
   $frente = (Get-Process -Id ([V]::AlFrente()) -ErrorAction SilentlyContinue).ProcessName
   # En Windows 11 ARM, la búsqueda, la terminal y OneDrive se abren solos y tapan a cualquier programa.
-  if ($frente -in 'SearchHost', 'StartMenuExperienceHost', 'WindowsTerminal', 'OneDrive' -and $intento -lt 4) {
+  if ($frente -ne 'zas' -and $intento -lt 4) {
     Write-Host "aviso: $frente tapó a $archivo; se repite"
-    # La terminal puede ser la de esta prueba: alcanza con taparla, y de eso se encarga Abre.
-    if ($frente -ne 'WindowsTerminal') { Stop-Process -Name $frente -Force -ErrorAction SilentlyContinue }
+    # A lo demás, que puede ser de quien usa la máquina, alcanza con taparlo.
+    if ($frente -in 'SearchHost', 'StartMenuExperienceHost', 'OneDrive') { Stop-Process -Name $frente -Force -ErrorAction SilentlyContinue }
     Cierra; Start-Sleep 2
     Abre $archivo ($intento + 1); return }
   Exige ((Cerca $e 22 24 29 1) -and $frente -eq 'zas') "$archivo ocupa toda la pantalla: $e, al frente $frente" }

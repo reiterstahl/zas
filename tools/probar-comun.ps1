@@ -5,12 +5,17 @@ public static class Frente {
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr tras, int x, int y, int w, int a, uint f);
   [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int p);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  public static int Quien() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return (int)p; }
   // Tapa todo con la ventana de fondo y le hace clic donde ya está el mouse. Con ese clic, Windows deja
   // que el programa que abra esta prueba quede al frente, haya lo que haya abierto.
-  public static void Tomar(IntPtr fondo) {
+  public static bool Tomar(IntPtr fondo) {
     SetWindowPos(fondo, new IntPtr(-1), 0, 0, 0, 0, 3); Thread.Sleep(60);
     mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(120);
-    SetWindowPos(fondo, new IntPtr(-2), 0, 0, 0, 0, 3); Thread.Sleep(60); }
+    bool si = GetForegroundWindow() == fondo && AllowSetForegroundWindow(-1);
+    SetWindowPos(fondo, new IntPtr(-2), 0, 0, 0, 0, 3); Thread.Sleep(60); return si; }
 }
 '@
 # Una ventana verde a pantalla completa, en este mismo proceso y con su propio hilo.
@@ -32,7 +37,12 @@ function Pon-Fondo {
 function Quita-Fondo {
   [void][Frente]::PostMessage($script:fondo.h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
   if ($script:finFondo.AsyncWaitHandle.WaitOne(5000)) { $script:hiloFondo.Runspace.Dispose() } }
-function Toma-Frente { [Frente]::Tomar($script:fondo.h) }
+function Toma-Frente {
+  foreach ($i in 1..8) {
+    if ([Frente]::Tomar($script:fondo.h)) { return }
+    Write-Host "aviso: $((Get-Process -Id ([Frente]::Quien()) -ErrorAction SilentlyContinue).ProcessName) no suelta el frente; se insiste"
+    Start-Sleep -Milliseconds (300 * $i) }
+  throw 'no se pudo tapar lo que hay abierto' }
 # Las pruebas cambian las preferencias de Zas: se guardan las del usuario y al final vuelven.
 $script:copiaPref = Join-Path $env:TEMP 'zas-preferencias.reg'
 function Guarda-Preferencias {

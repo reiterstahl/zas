@@ -35,8 +35,8 @@ function Abre($archivo, $intento = 1) {
   Start-Sleep -Milliseconds 2500; $b = Captura 0 0 $P.Width $P.Height; $b.Save("$cap\$archivo.png"); $e = $b.GetPixel(4, $P.Height - 8); $b.Dispose()
   # A pantalla completa tapa la barra de tareas, y el teclado es suyo.
   $frente = (Get-Process -Id ([V]::AlFrente()) -ErrorAction SilentlyContinue).ProcessName
-  # En Windows 11 ARM, la búsqueda y la terminal se abren solas y tapan a cualquier programa.
-  if ($frente -in 'SearchHost', 'StartMenuExperienceHost', 'WindowsTerminal' -and $intento -lt 4) {
+  # En Windows 11 ARM, la búsqueda, la terminal y OneDrive se abren solos y tapan a cualquier programa.
+  if ($frente -in 'SearchHost', 'StartMenuExperienceHost', 'WindowsTerminal', 'OneDrive' -and $intento -lt 4) {
     Write-Host "aviso: $frente tapó a $archivo; se repite"
     # La terminal puede ser la de esta prueba: alcanza con minimizarla, y de eso se encarga Abre.
     if ($frente -ne 'WindowsTerminal') { Stop-Process -Name $frente -Force -ErrorAction SilentlyContinue }

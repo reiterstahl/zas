@@ -73,6 +73,11 @@ fn por_programa(carpeta: Option<&Path>) -> Option<Eleccion> {
     None
 }
 
+/// El primero de los archivos que soltaron. La lista puede venir cortada.
+pub fn de_lista(datos: &[u8]) -> Option<PathBuf> {
+    String::from_utf8_lossy(datos).lines().find_map(de_uri)
+}
+
 /// `file:///carpeta/mi%20foto.jpg`, o con el nombre de esta computadora antes de la ruta.
 pub fn de_uri(uri: &str) -> Option<PathBuf> {
     let resto = uri.trim().strip_prefix("file://")?.as_bytes();
@@ -507,6 +512,10 @@ mod pruebas {
             "/fotos/año nuevo%.jpg"
         );
         assert_eq!(ruta("file://equipo/a.jpg").unwrap(), "/a.jpg");
+        let lista =
+            b"# comentario\r\nhttps://a.b/c.jpg\r\nfile:///a%20b.jpg\r\nfile:///c.jpg\r\nfil";
+        assert_eq!(de_lista(lista).unwrap(), PathBuf::from("/a b.jpg"));
+        assert_eq!(de_lista(b""), None);
         assert_eq!(
             (ruta("https://x/a.jpg"), ruta("file:///a%00b"), ruta("file://")),
             (None, None, None)

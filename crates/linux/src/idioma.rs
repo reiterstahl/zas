@@ -59,7 +59,7 @@ static ESPANOL: Textos = Textos {
     sin_permiso: "no hay permiso para leer el archivo",
     danada: "el archivo está dañado o no es una imagen compatible",
     muy_grande: "la imagen es demasiado grande",
-    falta_codec: "Zas para Linux todavía no abre este formato",
+    falta_codec: "falta instalar el paquete",
     por_ciento: " %",
 };
 
@@ -86,7 +86,7 @@ static INGLES: Textos = Textos {
     sin_permiso: "you don't have permission to read the file",
     danada: "the file is damaged or is not a supported image",
     muy_grande: "the image is too large",
-    falta_codec: "Zas for Linux does not open this format yet",
+    falta_codec: "you need to install the package",
     por_ciento: "%",
 };
 
@@ -121,7 +121,7 @@ pub fn no_se_pudo_abrir(ruta: &Path, e: &Error) -> String {
         Error::SinPermiso => t.sin_permiso.into(),
         Error::Danada => t.danada.into(),
         Error::MuyGrande(w, h) => format!("{} ({w}×{h})", t.muy_grande),
-        Error::FaltaCodec(_) => t.falta_codec.into(),
+        Error::FaltaCodec(f) => format!("{} {}", t.falta_codec, crate::sistema::paquete(*f)),
         Error::Lectura(e) => e.clone(),
         Error::Cancelada => String::new(),
     };

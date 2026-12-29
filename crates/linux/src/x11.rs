@@ -1,14 +1,14 @@
 //! La ventana con X11, o con Wayland a través de Xwayland.
 
-use crate::evento::{Borde, Boton, Evento, Medidas, Res, Ventana};
+use crate::evento::{Borde, Boton, Evento, LISTA_DE_ARCHIVOS, MAX_LISTA, Medidas, Res, Ventana};
 use crate::memoria::Lienzo;
-use crate::{preferencias, teclado};
+use crate::{elegir, preferencias, teclado};
 use std::os::fd::{AsRawFd, RawFd};
 use std::time::Instant;
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::Event;
 use x11rb::protocol::randr::ConnectionExt as _;
-use x11rb::protocol::shm::ConnectionExt as _;
+use x11rb::protocol::shm::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::*;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -22,6 +22,10 @@ x11rb::atom_manager! {
         WM_PROTOCOLS, WM_DELETE_WINDOW, UTF8_STRING, _NET_WM_NAME, _NET_WM_PID,
         _NET_WM_STATE, _NET_WM_STATE_FULLSCREEN, _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ,
         _NET_WM_MOVERESIZE, _NET_FRAME_EXTENTS, _NET_WM_WINDOW_TYPE, _NET_WM_WINDOW_TYPE_NORMAL,
+        _NET_ACTIVE_WINDOW, INCR,
+        XdndAware, XdndEnter, XdndPosition, XdndStatus, XdndLeave, XdndDrop, XdndFinished,
+        XdndSelection, XdndTypeList, XdndActionCopy,
+        ARCHIVOS: LISTA_DE_ARCHIVOS.as_bytes(),
     }
 }
 
@@ -49,6 +53,10 @@ pub struct X11 {
     soltada: Option<(u8, u32)>,
     /// Dónde está el mouse en la pantalla.
     mouse: (i16, i16),
+    /// La ventana desde la que arrastran algo, si trae archivos.
+    arrastran: Option<Window>,
+    /// La ventana desde la que soltaron archivos, hasta que lleguen, y cuándo fue.
+    soltaron: Option<(Window, u32)>,
 }
 
 impl X11 {
@@ -80,9 +88,7 @@ impl X11 {
         let mut este = Self {
             nombres: nombres.reply()?,
             simbolos: simbolos.reply()?,
-            con_memoria: con
-                .extension_information(x11rb::protocol::shm::X11_EXTENSION_NAME)?
-                .is_some(),
+            con_memoria: con.extension_information(shm::X11_EXTENSION_NAME)?.is_some(),
             con,
             raiz,
             ventana: 0,
@@ -97,6 +103,8 @@ impl X11 {
             ultimo: 0,
             soltada: None,
             mouse: (mouse.root_x, mouse.root_y),
+            arrastran: None,
+            soltaron: None,
         };
         let [_, _, w, h] = if en_ventana { este.lugar() } else { monitor };
         (este.medidas.ancho, este.medidas.alto) = (w as usize, h as usize);
@@ -171,6 +179,77 @@ impl X11 {
             .find_map(|i| teclado::por_numero(*s.get(i)?))
     }
 
+    /// Lo que cuenta quien arrastra algo sobre la ventana, según el protocolo XDND.
+    fn arrastrar(&mut self, que: Atom, d: [u32; 5]) -> Res<()> {
+        let n = &self.nombres;
+        let desde = d[0];
+        if que == n.XdndEnter {
+            // Hasta tres tipos vienen en el mensaje; si hay más, están en la otra ventana.
+            let trae = if d[1] & 1 == 0 {
+                d[2..].contains(&n.ARCHIVOS)
+            } else {
+                let p =
+                    self.con.get_property(false, desde, n.XdndTypeList, AtomEnum::ATOM, 0, 1024)?;
+                // Pudo cerrarse en el medio.
+                p.reply().is_ok_and(|p| p.value32().is_some_and(|mut v| v.any(|t| t == n.ARCHIVOS)))
+            };
+            self.arrastran = trae.then_some(desde);
+        } else if que == n.XdndPosition {
+            let acepta = self.arrastran == Some(desde);
+            let accion = if acepta { n.XdndActionCopy } else { 0 };
+            self.contestar(desde, n.XdndStatus, [self.ventana, acepta.into(), 0, 0, accion])?;
+        } else if que == n.XdndLeave {
+            self.arrastran = None;
+        } else if que == n.XdndDrop {
+            // Algunos escritorios avisan además que se fue: lo que ya se soltó no se pierde.
+            if self.arrastran.take() == Some(desde) {
+                self.soltaron = Some((desde, d[2]));
+                let (v, cual) = (self.ventana, n.XdndSelection);
+                self.con.convert_selection(v, cual, n.ARCHIVOS, n.ARCHIVOS, d[2])?;
+            } else {
+                self.contestar(desde, n.XdndFinished, [self.ventana, 0, 0, 0, 0])?;
+            }
+        }
+        Ok(())
+    }
+
+    fn contestar(&self, a: Window, que: Atom, datos: [u32; 5]) -> Res<()> {
+        let e = ClientMessageEvent::new(32, a, que, datos);
+        self.con.send_event(false, a, EventMask::NO_EVENT, e)?;
+        Ok(())
+    }
+
+    /// Lee la lista de archivos que soltaron. `hay`: pudieron entregarla.
+    fn recibir(&mut self, hay: bool, llegaron: &mut Vec<Evento>) -> Res<()> {
+        let (v, n) = (self.ventana, &self.nombres);
+        let mut ruta = None;
+        if hay {
+            let largo = MAX_LISTA as u32 / 4;
+            let p = self.con.get_property(false, v, n.ARCHIVOS, AtomEnum::ANY, 0, largo)?;
+            let p = p.reply()?;
+            // Todavía no llegó. Borrarla ahora podría llevarse lo que esté por llegar.
+            if p.type_ == x11rb::NONE {
+                return Ok(());
+            }
+            // Al borrarla, el otro programa sabe que puede mandar otro pedazo. Se reciben todos, aunque
+            // alcance con el primero.
+            self.con.delete_property(v, n.ARCHIVOS)?;
+            if p.type_ == n.INCR {
+                return Ok(());
+            }
+            ruta = elegir::de_lista(&p.value);
+        }
+        let Some((desde, cuando)) = self.soltaron.take() else { return Ok(()) };
+        let (sirvio, accion) = if ruta.is_some() { (1, n.XdndActionCopy) } else { (0, 0) };
+        self.contestar(desde, n.XdndFinished, [v, sirvio, accion, 0, 0])?;
+        if ruta.is_some() {
+            // Para que las flechas anden sin tener que hacer clic.
+            self.pedir(n._NET_ACTIVE_WINDOW, [1, cuando, 0, 0, 0])?;
+        }
+        llegaron.extend(ruta.map(Evento::Archivo));
+        Ok(())
+    }
+
     fn atender(&mut self, e: Event, llegaron: &mut Vec<Evento>) -> Res<()> {
         let boton = |b: u8| match b {
             1 => Some(Boton::Izquierdo),
@@ -226,11 +305,29 @@ impl X11 {
                 llegaron.push(Evento::Mover((e.event_x as f64, e.event_y as f64)));
             }
             Event::LeaveNotify(_) => llegaron.push(Evento::Salir),
-            Event::ClientMessage(e) if e.data.as_data32()[0] == self.nombres.WM_DELETE_WINDOW => {
+            Event::ClientMessage(e)
+                if e.type_ == self.nombres.WM_PROTOCOLS
+                    && e.data.as_data32()[0] == self.nombres.WM_DELETE_WINDOW =>
+            {
                 llegaron.push(Evento::Cerrar);
             }
+            Event::ClientMessage(e) if e.format == 32 => {
+                self.arrastrar(e.type_, e.data.as_data32())?;
+            }
+            // La lista de lo que soltaron ya está, o no hay ninguna.
+            Event::SelectionNotify(e) if e.selection == self.nombres.XdndSelection => {
+                self.recibir(e.property != x11rb::NONE, llegaron)?;
+            }
+            // Las largas llegan de a pedazos.
+            Event::PropertyNotify(e)
+                if e.atom == self.nombres.ARCHIVOS && e.state == Property::NEW_VALUE =>
+            {
+                self.recibir(true, llegaron)?;
+            }
             // Nada de lo que falla después de crear la ventana impide seguir viendo fotos.
-            Event::Error(e) if self.leyendo => {
+            Event::Error(e)
+                if self.leyendo && e.extension_name.as_deref() == Some(shm::X11_EXTENSION_NAME) =>
+            {
                 eprintln!("X11: {e:?}");
                 (self.leyendo, self.con_memoria) = (false, false);
                 llegaron.push(Evento::Pintar);
@@ -306,6 +403,8 @@ impl Ventana for X11 {
         let (v, atomo) = (self.ventana, AtomEnum::ATOM);
         con.change_property8(modo, v, AtomEnum::WM_CLASS, AtomEnum::STRING, b"zas\0Zas\0")?;
         con.change_property32(modo, v, n.WM_PROTOCOLS, atomo, &[n.WM_DELETE_WINDOW])?;
+        const VERSION: u32 = 5;
+        con.change_property32(modo, v, n.XdndAware, atomo, &[VERSION])?;
         con.change_property32(modo, v, n._NET_WM_PID, AtomEnum::CARDINAL, &[std::process::id()])?;
         con.change_property32(
             modo,

@@ -4,6 +4,7 @@
 use crate::memoria::Lienzo;
 use std::error::Error;
 use std::os::fd::RawFd;
+use std::path::PathBuf;
 use std::time::Instant;
 
 pub type Res<T> = Result<T, Box<dyn Error>>;
@@ -31,7 +32,7 @@ pub enum Boton {
     Adelante,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Evento {
     Tecla {
         tecla: Tecla,
@@ -48,6 +49,8 @@ pub enum Evento {
     /// Con dos dedos sobre el panel táctil, en píxeles.
     Deslizar(f64, f64),
     FinDeslizar,
+    /// Soltaron un archivo encima.
+    Archivo(PathBuf),
     /// Cambió el tamaño, la densidad o el modo.
     Medidas,
     /// Hay que volver a pintar.
@@ -84,6 +87,11 @@ pub enum Borde {
     AbajoIzquierda,
     AbajoDerecha,
 }
+
+/// Cómo se llaman los archivos que se arrastran de un programa a otro.
+pub const LISTA_DE_ARCHIVOS: &str = "text/uri-list";
+/// De una lista de archivos alcanza con el comienzo: se abre el primero.
+pub const MAX_LISTA: usize = 64 * 1024;
 
 pub trait Ventana {
     /// Antes de crearla ya se sabe, o se supone, cómo va a ser: alcanza para pedir la foto.

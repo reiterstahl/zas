@@ -724,6 +724,10 @@ impl App {
             }
             Evento::Deslizar(dx, dy) => self.deslizar(dx, dy),
             Evento::FinDeslizar => self.deslizado = Some((0.0, 0.0)),
+            Evento::Archivo(ruta) => {
+                self.menu = None;
+                self.abrir(ruta)?;
+            }
         }
         Ok(())
     }

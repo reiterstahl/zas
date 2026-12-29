@@ -11,4 +11,4 @@ Terminal=false
 StartupWMClass=zas
 Categories=Graphics;2DGraphics;RasterGraphics;Viewer;
 Keywords=photo;picture;image;viewer;foto;imagen;visor;
-MimeType=image/jpeg;image/png;image/apng;image/webp;image/gif;image/bmp;image/svg+xml;
+MimeType=image/jpeg;image/png;image/apng;image/webp;image/gif;image/bmp;image/heic;image/heif;image/avif;image/svg+xml;

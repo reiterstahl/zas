@@ -25,6 +25,8 @@ mod pintar;
 #[cfg(target_os = "linux")]
 mod preferencias;
 #[cfg(target_os = "linux")]
+mod sistema;
+#[cfg(target_os = "linux")]
 mod teclado;
 #[cfg(target_os = "linux")]
 mod tiempos;
@@ -54,7 +56,7 @@ fn main() {
         // Con la ruta entera se puede leer la carpeta.
         std::path::absolute(&ruta).unwrap_or(ruta)
     });
-    zas_nucleo::usar_sistema(|_, formato, _| Err(zas_nucleo::Error::FaltaCodec(formato)));
+    zas_nucleo::usar_sistema(sistema::abrir);
     if let Err(e) = abrir(con, foto, tiempos) {
         eprintln!("Zas: {e}");
         std::process::exit(1);

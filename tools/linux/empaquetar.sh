@@ -39,9 +39,9 @@ PY
     printf "%s\n" "Package: zas" "Version: $VERSION" "Architecture: amd64" "Section: graphics" "Priority: optional" \
       "Maintainer: Zas <reiterstahl@users.noreply.github.com>" "Homepage: https://zas.centeran.com" \
       "Installed-Size: $(du -sk /tmp/deb/usr | cut -f1)" "Depends: libc6 (>= 2.28), libgcc-s1" \
-      "Recommends: xdg-desktop-portal, xdg-utils, fonts-dejavu-core | fonts-noto-core" \
+      "Recommends: libheif1, libheif-plugin-libde265, xdg-desktop-portal, xdg-utils, fonts-dejavu-core | fonts-noto-core" \
       "Description: very fast image viewer" \
-      " Opens JPEG, PNG, WebP, GIF, BMP and SVG images in the blink of an eye," \
+      " Opens JPEG, PNG, WebP, GIF, BMP, HEIC, AVIF and SVG images in the blink of an eye," \
       " on Wayland and X11. It never connects to the Internet." > /tmp/deb/DEBIAN/control
     chmod -R u=rwX,go=rX /tmp/deb
     dpkg-deb --root-owner-group -Zxz --build /tmp/deb dist/zas_${VERSION}_amd64.deb >/dev/null

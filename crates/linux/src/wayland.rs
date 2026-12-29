@@ -1,16 +1,22 @@
 //! La ventana con Wayland, sin pasar por Xwayland.
 
-use crate::evento::{Borde, Boton, Evento, Medidas, Res, Tecla, Ventana};
+use crate::evento::{
+    Borde, Boton, Evento, LISTA_DE_ARCHIVOS, MAX_LISTA, Medidas, Res, Tecla, Ventana,
+};
 use crate::memoria::Lienzo;
-use crate::preferencias;
 use crate::teclado::Distribucion;
-use std::os::fd::{AsFd, AsRawFd, RawFd};
+use crate::{elegir, preferencias};
+use std::io::Read;
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
+use wayland_client::protocol::wl_data_device_manager::DndAction;
 use wayland_client::protocol::*;
-use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
+use wayland_client::{
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
+};
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
 };
@@ -33,6 +39,8 @@ const BARRA: i32 = 36;
 const PASO: f64 = 15.0;
 /// Dos cuadros más juntos que esto son de algo que se está moviendo.
 const SEGUIDO: Duration = Duration::from_millis(200);
+/// Cuánto se espera la lista de lo que soltaron.
+const PACIENCIA: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 struct Estado {
@@ -46,6 +54,7 @@ struct Estado {
     pantallas: Option<zxdg_output_manager_v1::ZxdgOutputManagerV1>,
     figuras: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1>,
     asiento: Option<wl_seat::WlSeat>,
+    traslados: Option<wl_data_device_manager::WlDataDeviceManager>,
     mouse: Option<wl_pointer::WlPointer>,
     figura: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
     teclado: Option<wl_keyboard::WlKeyboard>,
@@ -84,6 +93,27 @@ struct Estado {
     /// Cada cuánto se repite una tecla y cuánto espera para empezar.
     repetir: Option<(Duration, Duration)>,
     apretada: Option<(u32, Tecla, Instant)>,
+
+    /// Lo que están arrastrando sobre la ventana, si trae archivos.
+    arrastran: Option<wl_data_offer::WlDataOffer>,
+    /// Lo que acaban de soltar.
+    soltaron: Option<wl_data_offer::WlDataOffer>,
+}
+
+/// Qué ofrece quien arrastra algo, o quien copió algo.
+#[derive(Default)]
+struct Oferta {
+    archivos: AtomicBool,
+    /// Lo que acordó el escritorio: 0 es nada.
+    accion: AtomicU32,
+}
+
+/// La lista de los archivos que soltaron, mientras llega.
+struct Lista {
+    de: wl_data_offer::WlDataOffer,
+    cano: std::fs::File,
+    datos: Vec<u8>,
+    hasta: Instant,
 }
 
 /// Lo que se juntó hasta el próximo `frame`.
@@ -163,6 +193,7 @@ pub struct Wayland {
     contador: u32,
     /// El cursor, donde el escritorio no tiene los suyos para prestar.
     flecha: Option<(wl_surface::WlSurface, u32)>,
+    lista: Option<Lista>,
 }
 
 impl Wayland {
@@ -200,6 +231,9 @@ impl Wayland {
                 m.get_fractional_scale(&superficie, &q, ());
             }
         }
+        if let (Some(t), Some(a)) = (&e.traslados, &e.asiento) {
+            t.get_data_device(a, &q, ());
+        }
         let (w, h) = e.pantalla_logica;
         let [_, _, nw, nh] = preferencias::lugar(LUGAR)
             .filter(|l| l[2] <= w && l[3] <= h)
@@ -220,6 +254,7 @@ impl Wayland {
             ultima: None,
             contador: 0,
             flecha: None,
+            lista: None,
         })
     }
 
@@ -234,6 +269,51 @@ impl Wayland {
         let cuadro = pileta.create_buffer(0, w, h, w * 4, formato, &self.q, libre.clone());
         pileta.destroy();
         Ok(Memoria { numero: self.contador, cuadro, libre, lienzo: Some(l) })
+    }
+
+    /// Le pide la lista de archivos a quien los soltó.
+    fn pedir_lista(&mut self, de: wl_data_offer::WlDataOffer) -> Res<()> {
+        let mut p = [0; 2];
+        // SAFETY: si anduvo, son dos archivos recién abiertos, y de nadie más.
+        let (cano, escribe) = unsafe {
+            if libc::pipe2(p.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) != 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            // Del otro lado pueden no esperar que se llene.
+            libc::fcntl(p[1], libc::F_SETFL, 0);
+            (OwnedFd::from_raw_fd(p[0]), OwnedFd::from_raw_fd(p[1]))
+        };
+        de.receive(LISTA_DE_ARCHIVOS.into(), escribe.as_fd());
+        self.con.flush()?;
+        let hasta = Instant::now() + PACIENCIA;
+        self.lista = Some(Lista { de, cano: cano.into(), datos: Vec::new(), hasta });
+        Ok(())
+    }
+
+    /// Lo que haya llegado de la lista. Se lee toda, para no cortarle el envío a la mitad, pero se
+    /// guarda solo el comienzo.
+    fn leer_lista(&mut self) {
+        let Some(l) = &mut self.lista else { return };
+        let mut parte = [0; 16 * 1024];
+        while Instant::now() < l.hasta {
+            match l.cano.read(&mut parte) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let entran = n.min(MAX_LISTA - l.datos.len());
+                    l.datos.extend_from_slice(&parte[..entran]);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        if let Some(l) = self.lista.take() {
+            if l.de.version() >= 3 {
+                l.de.finish();
+            }
+            l.de.destroy();
+            self.e.llegaron.extend(elegir::de_lista(&l.datos).map(Evento::Archivo));
+        }
     }
 
     /// Una flecha propia: sin esto quedaría el cursor del programa de al lado.
@@ -327,6 +407,10 @@ impl Ventana for Wayland {
                 self.e.llegaron.push(evento);
             }
         }
+        if let Some(de) = self.e.soltaron.take() {
+            self.pedir_lista(de)?;
+        }
+        self.leer_lista();
         if self.e.figuras.is_none() && self.e.entrada != 0 {
             _ = self.dibujar_flecha();
         }
@@ -339,7 +423,9 @@ impl Ventana for Wayland {
     }
 
     fn plazo(&self) -> Option<Instant> {
-        self.e.apretada.filter(|_| self.e.repetir.is_some()).map(|a| a.2)
+        let tecla = self.e.apretada.filter(|_| self.e.repetir.is_some()).map(|a| a.2);
+        let lista = self.lista.as_ref().map(|_| Instant::now() + Duration::from_millis(4));
+        tecla.into_iter().chain(lista).min()
     }
 
     fn lista(&self) -> bool {
@@ -500,6 +586,7 @@ callados!(
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
     wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
     wp_cursor_shape_device_v1::WpCursorShapeDeviceV1,
+    wl_data_device_manager::WlDataDeviceManager,
 );
 
 /// Cada objeto atiende sus mensajes; lo demás que trae la función es siempre igual.
@@ -542,6 +629,7 @@ atender!(wl_registry::WlRegistry, (), |e, registro, evento, _extra, q| {
         pantallas: zxdg_output_manager_v1::ZxdgOutputManagerV1, 1;
         figuras: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1, 1;
         asiento: wl_seat::WlSeat, 8;
+        traslados: wl_data_device_manager::WlDataDeviceManager, 3;
     }
 });
 
@@ -744,6 +832,72 @@ atender!(wl_keyboard::WlKeyboard, (), |e, _objeto, evento, _extra, _q| {
                 let cada = Duration::from_secs_f64(1.0 / rate as f64);
                 (cada, Duration::from_millis(delay.max(0) as u64))
             });
+        }
+        _ => {}
+    }
+});
+
+// --- Soltar archivos encima --------------------------------------------------------------------
+
+impl Dispatch<wl_data_device::WlDataDevice, ()> for Estado {
+    fn event(
+        e: &mut Self,
+        _: &wl_data_device::WlDataDevice,
+        evento: wl_data_device::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use wl_data_device::Event as T;
+        let oferta = |o: &wl_data_offer::WlDataOffer, que: fn(&Oferta) -> bool| {
+            o.data::<Oferta>().is_some_and(que)
+        };
+        match evento {
+            // Lo que haya en el portapapeles no se usa.
+            T::Selection { id: Some(o) } => o.destroy(),
+            T::Enter { serial, id: Some(o), .. } => {
+                let sirve = oferta(&o, |o| o.archivos.load(Relaxed));
+                o.accept(serial, sirve.then(|| LISTA_DE_ARCHIVOS.into()));
+                if o.version() >= 3 {
+                    // Nunca mover: quien los arrastra borraría los originales.
+                    let copiar = if sirve { DndAction::Copy } else { DndAction::None };
+                    o.set_actions(copiar, copiar);
+                }
+                if let Some(antes) = e.arrastran.replace(o) {
+                    antes.destroy();
+                }
+            }
+            T::Leave => {
+                if let Some(o) = e.arrastran.take() {
+                    o.destroy();
+                }
+            }
+            T::Drop => {
+                let Some(o) = e.arrastran.take() else { return };
+                // Sin un acuerdo, pedir la lista es un error que cierra la conexión.
+                let acordado = o.version() < 3 || oferta(&o, |o| o.accion.load(Relaxed) != 0);
+                if acordado && oferta(&o, |o| o.archivos.load(Relaxed)) {
+                    e.soltaron = Some(o);
+                } else {
+                    o.destroy();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    event_created_child!(Estado, wl_data_device::WlDataDevice, [
+        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, Oferta::default()),
+    ]);
+}
+
+atender!(wl_data_offer::WlDataOffer, Oferta, |_e, _objeto, evento, oferta, _q| {
+    match evento {
+        wl_data_offer::Event::Offer { mime_type } if mime_type == LISTA_DE_ARCHIVOS => {
+            oferta.archivos.store(true, Relaxed);
+        }
+        wl_data_offer::Event::Action { dnd_action } => {
+            oferta.accion.store(dnd_action.into(), Relaxed);
         }
         _ => {}
     }

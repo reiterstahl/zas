@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 60">
+<style>
+@keyframes gira { from { transform: rotate(0deg) } 40% { transform: translate(5px, 10%) scale(1.5); animation-timing-function: steps(3, end) } to { transform: rotate(1turn) } }
+@keyframes color { 0%, 50% { fill: #f00; opacity: 0 } to { fill: rgb(0 255 0 / 50%) } }
+.a { animation: gira 1s .2s cubic-bezier(.3, -1, .6, 2) infinite alternate both; transform-origin: 50% 50%; transform-box: fill-box }
+#b { animation: color 300ms step-end 2.5 forwards, gira 2s linear reverse }
+</style>
+<rect class="a" width="30" height="20" style="opacity: .5"/><g id="b" transform="translate(40 5)"><circle r="9" cx="9" cy="9"/></g>
+</svg>

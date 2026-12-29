@@ -2,9 +2,10 @@
 
 use crate::animacion::{cuadros, puede_moverse};
 use crate::color::{Perfil, icc_de_heif, icc_de_jpeg};
-use crate::foto::interpretar;
+use crate::foto::{Animado, interpretar};
 use crate::paralelo::{self, Ajuste};
 use crate::{Error, Mapa, Orientacion, Paso, reducir};
+use std::sync::atomic::AtomicBool;
 use turbojpeg::{Decompressor, Image, PixelFormat, ScalingFactor};
 
 /// Más que esto solo hace lenta la búsqueda.
@@ -74,6 +75,20 @@ pub fn svg(datos: &[u8]) {
     let r = interpretar(entero.as_bytes(), (300, 200), [1, 2, 3], 0, true, 3, &permiso);
     if let Ok(f) = r {
         entera(&f.mapa);
+    }
+    // Lo que se mueve, en unos cuantos momentos, el final incluido.
+    let cancelar = AtomicBool::new(false);
+    let Some(a) = Animado::leer(&entero, [1, 2, 3], &cancelar) else { return };
+    let fin = a.fin();
+    assert!(fin >= 0.0, "termina en {fin}");
+    for t in [0.0, 0.31, 7.7] {
+        let corte = a.corte(t);
+        assert!(corte >= t && corte.is_finite(), "de {t} se corta en {corte}");
+        for t in [t, corte, if fin.is_finite() { fin } else { 1e6 }] {
+            if let Ok((m, _)) = a.pintar(t, (60, 40), 1, &cancelar) {
+                entera(&m);
+            }
+        }
     }
 }
 

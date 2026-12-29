@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "zas-nucleo"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "image",
  "libwebp-sys",
@@ -857,6 +857,8 @@ dependencies = [
  "moxcms",
  "png",
  "resvg",
+ "simplecss",
+ "svgtypes",
  "turbojpeg",
 ]
 

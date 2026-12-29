@@ -7,11 +7,11 @@
 
 **Double-click. Zas. There's your photo.**
 
-A simple image viewer for Windows and Mac with one obsession: showing your photo *now*.
+A simple image viewer for Windows, Mac and Linux with one obsession: showing your photo *now*.
 
-**[⬇ Download Zas 1.4.0 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.4.0/Instalar-Zas-1.4.0.exe)**
+**[⬇ Download Zas 1.5.0 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.5.0/Instalar-Zas-1.5.0.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.4.0-mac-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.4.0/Zas-portable-1.4.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.0-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.5.0/Zas-portable-1.5.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -165,8 +165,8 @@ Earlier runs, on the desktop: Zas 1.3.0 with [default options](docs/resultados/2
 
 - **Gallery:** browse the folder with the arrow keys. Neighboring photos are loaded ahead of time.
 - **Zoom:** scroll towards the cursor, drag to move around, double-click for actual size.
-- **Formats:** JPEG, PNG, WebP, GIF, BMP, HEIC, AVIF and SVG. Animated GIF, WebP and PNG files play.
-- **SVG drawn for your screen**, text included, and sharp up to 8192 pixels when you zoom in. Zas never opens other files or websites that a drawing points to, and does not run its scripts or animations.
+- **Formats:** JPEG, PNG, WebP, GIF, BMP, HEIC, AVIF and SVG. Animated GIF, WebP, PNG and SVG files play, and you choose from the menu whether they repeat.
+- **SVG drawn for your screen**, text included, and sharp up to 8192 pixels when you zoom in. Zas never opens other files or websites that a drawing points to, and does not run its scripts.
 - **True colors:** embedded color profiles, such as the Display P3 of iPhone photos, are converted to sRGB.
 - **Phone photos the right way up**, thanks to EXIF orientation.
 - **Full screen or window:** drag the window from anywhere on the photo. Zas remembers the mode, position and size you used last.
@@ -179,7 +179,7 @@ Earlier runs, on the desktop: Zas 1.3.0 with [default options](docs/resultados/2
 
 ## Status
 
-**Stable:** version 1.4.0. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues). If it is a security problem, please [report it in private](SECURITY.md).
+**Stable:** version 1.5.0 for Windows. Mac and Linux have betas. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues). If it is a security problem, please [report it in private](SECURITY.md).
 
 The viewer and the installer follow your Windows language: Spanish, or English for any other. You can also choose it from the menu.
 
@@ -187,17 +187,26 @@ The viewer and the installer follow your Windows language: Spanish, or English f
 
 Requires 64-bit Windows 10 or later.
 
-1. Download `Instalar-Zas-1.4.0.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
+1. Download `Instalar-Zas-1.5.0.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
 2. Choose whether you want the opening effect.
 3. On the last page, leave **Choose Zas as the default viewer** checked. Windows Settings opens so you can confirm it: Windows does not let any program do this on its own.
 
-The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.4.0.zip`: unzip it and drop a photo on `zas.exe`.
+The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.5.0.zip`: unzip it and drop a photo on `zas.exe`.
 
 ### Mac (beta)
 
-For macOS 12 or later, on Apple Silicon or Intel. Download `Zas-1.4.0-mac.dmg` from [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.4.0-mac-beta) and drag Zas onto Applications. The beta has no Apple signature, so macOS blocks it the first time: the file `Leeme - Read me.txt`, inside the download, explains how to open it.
+For macOS 12 or later, on Apple Silicon or Intel. Download `Zas-1.5.0-mac.dmg` from [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.5.0-mac-beta) and drag Zas onto Applications. The beta has no Apple signature, so macOS blocks it the first time: the file `Leeme - Read me.txt`, inside the download, explains how to open it.
 
 It has been tested on macOS 15 and 26, on GitHub's machines. The background options and the opening effect are only on Windows for now.
+
+### Linux (beta)
+
+For 64-bit (x86-64) distributions with glibc 2.28 or later, on Wayland and X11. From [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.5.0-linux-beta):
+
+- **Debian, Ubuntu and derivatives:** download `zas_1.5.0_amd64.deb` and install it with `sudo apt install ./zas_1.5.0_amd64.deb`.
+- **Any other:** download `Zas-linux-1.5.0-x86_64.tar.gz`, extract it wherever you like and open `bin/zas`.
+
+It has been tested on desktops without a screen, with Openbox, Sway and Weston, and not yet on a PC with Linux installed. For now it does not open HEIC or AVIF, photos cannot be dropped on it, and the background options and the opening effect are only on Windows.
 
 ### HEIC and AVIF on Windows
 
@@ -236,6 +245,7 @@ Right-click anywhere on the photo. Changes apply immediately and are remembered.
 | Background transparency | None, 20%, 40%, 60%, 80% | None |
 | Background color | Zas ink, black, gray, white or any other | Zas ink |
 | When opening a photo | Same as last time, always full screen, always in a window | Same as last time |
+| Repeat the animation | On, off. Shown only if the image moves | GIF, WebP and PNG repeat; each SVG does what it says |
 | Opening effect | On, off | Off |
 | Language | Same as Windows, Spanish, English | Same as Windows |
 
@@ -252,7 +262,7 @@ The defaults are the fastest combination. Transparency and the opening effect ad
 
 ## How we test it
 
-Being fast is worth nothing if a photo looks wrong or a damaged file closes the viewer. This is what Zas has gone through, up to version 1.4.0:
+Being fast is worth nothing if a photo looks wrong or a damaged file closes the viewer. This is what Zas has gone through, up to version 1.5.0:
 
 | Test | What it checks | Result |
 |---|---|---|
@@ -278,19 +288,21 @@ The random-file test runs again every week. Everything is in this repository: se
 | DirectComposition | Translucent background and opening effect |
 | [libjpeg-turbo](https://libjpeg-turbo.org) | JPEG decoding with SIMD instructions |
 | [image](https://github.com/image-rs/image) | PNG, WebP, GIF and BMP |
-| [resvg](https://github.com/linebender/resvg) | SVG |
+| [resvg](https://github.com/linebender/resvg) | SVG. Zas works out the animations |
 | [moxcms](https://github.com/awxkee/moxcms) | Color profiles |
 | Windows Imaging Component | HEIC and AVIF |
 | [NSIS](https://nsis.sourceforge.io) | Installer |
+| [wayland-rs](https://github.com/Smithay/wayland-rs) and [x11rb](https://github.com/psychon/x11rb) | Window, keyboard and mouse on Linux, without GTK or Qt |
 | Docker, MinGW-w64 and Wine | Building and testing for Windows from Linux |
 
 ## Project layout
 
 | Folder | Contents |
 |---|---|
-| `crates/nucleo` | Core: decoding, scaling, gallery and zoom. Independent of the operating system, shared by Windows and Mac |
+| `crates/nucleo` | Core: decoding, scaling, gallery and zoom. Independent of the operating system, shared by Windows, Mac and Linux |
 | `crates/zas` | The Windows viewer |
 | `crates/mac` | The viewer for Mac |
+| `crates/linux` | The viewer for Linux |
 | `crates/medidor` | The benchmark tool |
 | `instalador` | Installer script |
 | `arte` | Logo, icon and animation |
@@ -306,6 +318,7 @@ You only need Linux and Docker:
 tools/compilar.sh --pruebas   # tests, lints and builds; leaves everything in dist/
 tools/probar-wine.sh          # uses the viewer and installer under Wine, saves screenshots
 tools/fuzz.sh 60              # feeds random files to the decoders for 60 seconds
+tools/linux/empaquetar.sh     # builds the Linux version as .deb and .tar.gz
 ```
 
 Wine has no compositor, so the [Windows workflow](.github/workflows/windows.yml) checks the translucent background and the opening effect on real Windows, along with HEIC, AVIF, color profiles and animations. Run it from the Actions tab.
@@ -330,7 +343,10 @@ Wine timings say nothing about Windows. For real numbers, see [How we measure](d
 - [x] Second comparison, also on a more modest laptop
 - [x] [Website](https://zas.centeran.com/)
 - [x] [First beta for macOS](https://github.com/reiterstahl/zas/releases/tag/v1.3.2-mac-beta)
+- [x] Animated SVG
+- [x] [First beta for Linux](https://github.com/reiterstahl/zas/releases/tag/v1.5.0-linux-beta)
 - [ ] Stable version for macOS
+- [ ] Stable version for Linux
 
 ## License
 

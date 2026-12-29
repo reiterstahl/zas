@@ -55,6 +55,7 @@ mod mac {
     const FIN: u16 = 119;
     const IZQUIERDA: u16 = 123;
     const DERECHA: u16 = 124;
+    const ABAJO: u16 = 125;
     const ARRIBA: u16 = 126;
     const RETORNO: u16 = 36;
 
@@ -67,6 +68,13 @@ mod mac {
     <text x="200" y="74" font-family="serif" font-style="italic">otro en cursiva</text>
     <text x="200" y="250" font-family="monospace" fill="#ff4d2e">Zas 1234</text>
   </g>
+</svg>"##;
+
+    /// Dos segundos en blanco, y al final aparece el bloque magenta.
+    const SE_MUEVE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <style>@keyframes m { 0% { fill: #fff } } #b { animation: m 2s step-end forwards }</style>
+  <path fill="#fff" d="M0 0h400v300H0z"/>
+  <path id="b" fill="#ff00fe" d="M120 90h160v120H120z"/>
 </svg>"##;
 
     struct Prueba {
@@ -192,6 +200,7 @@ mod mac {
             std::fs::write(&dibujo, DIBUJO).map_err(|e| e.to_string())?;
             self.lanzar(Some(dibujo), None)?;
             self.ver("SVG con textos", en_4_3)?;
+            self.repetir(centro, en_4_3)?;
             // Otra foto con el mismo nombre, sin cerrar Zas.
             let cambia = self.salida.join("cambia.jpg");
             for (foto, que) in [("zas-24mp.jpg", "antes"), ("zas-12mp-vertical.jpg", "después")] {
@@ -264,6 +273,41 @@ mod mac {
             Ok(())
         }
 
+        /// Un SVG que termina se ve una vez, y desde el menú se puede repetir.
+        fn repetir(&mut self, centro: (f64, f64), parte: f64) -> Result<(), String> {
+            let ruta = self.salida.join("se-mueve.svg");
+            std::fs::write(&ruta, SE_MUEVE).map_err(|e| e.to_string())?;
+            self.lanzar(Some(ruta), None)?;
+            self.ver("SVG animado: llega al final", parte)?;
+            std::thread::sleep(Duration::from_millis(2500));
+            self.ver("SVG animado: se queda en el final", parte)?;
+            for (que, sigue) in [("se repite", true), ("deja de repetirse", false)] {
+                self.menu(centro);
+                self.capturar(&format!("menú de una animación: {que}"));
+                for _ in 0..4 {
+                    self.tecla(ABAJO);
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                self.tecla(RETORNO);
+                if sigue {
+                    self.ver("repetir: vuelve a empezar", 0.0)?;
+                    self.ver("repetir: llega al final", parte)?;
+                    self.ver("repetir: empieza otra vez", 0.0)?;
+                }
+                self.ver(&format!("repetir: {que}, hasta el final"), parte)?;
+            }
+            std::thread::sleep(Duration::from_millis(2500));
+            self.ver("sin repetir: se queda en el final", parte)
+        }
+
+        fn menu(&self, p: (f64, f64)) {
+            let punto = CGPoint { x: p.0, y: p.1 };
+            for tipo in [CGEventType::RightMouseDown, CGEventType::RightMouseUp] {
+                mandar(CGEvent::new_mouse_event(None, tipo, punto, CGMouseButton::Right));
+            }
+            std::thread::sleep(Duration::from_millis(700));
+        }
+
         /// El último renglón del menú abre la página de la versión en el navegador.
         fn version(&mut self, p: (f64, f64)) -> Result<(), String> {
             let navegando = || {
@@ -274,11 +318,7 @@ mod mac {
                     .is_ok_and(|o| o.status.success())
             };
             let ya_estaba = navegando();
-            let punto = CGPoint { x: p.0, y: p.1 };
-            for tipo in [CGEventType::RightMouseDown, CGEventType::RightMouseUp] {
-                mandar(CGEvent::new_mouse_event(None, tipo, punto, CGMouseButton::Right));
-            }
-            std::thread::sleep(Duration::from_millis(700));
+            self.menu(p);
             self.capturar("menú del clic derecho");
             self.tecla(ARRIBA);
             std::thread::sleep(Duration::from_millis(200));

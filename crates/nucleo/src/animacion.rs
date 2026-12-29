@@ -91,7 +91,7 @@ impl Animacion {
     pub fn alternar_repeticion(&self) -> Option<bool> {
         let mut e = self.0.estado();
         let nuevo = !e.repite();
-        e.pedido = Some(nuevo).filter(|_| e.natural != Some(nuevo));
+        e.pedido = (e.natural != Some(nuevo)).then_some(nuevo);
         self.0.cambio.notify_all();
         e.pedido
     }

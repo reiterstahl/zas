@@ -79,18 +79,24 @@ $b = Captura ($mx + 10) ($my + 10) ($dx * 2 - 20) ($dy * 2 - 20); $negros = 0
 for ($y = 0; $y -lt $b.Height; $y += 3) { for ($x = 0; $x -lt $b.Width; $x += 3) { if ($b.GetPixel($x, $y).R -lt 60) { $negros++ } } }
 $parte = [Math]::Round(900 * $negros / $b.Width / $b.Height, 1); $b.Dispose()
 Exige ($parte -gt 4 -and $parte -lt 25) "svg con su texto: $parte % de tinta"; Cierra
-foreach ($f in 'mueve.gif', 'mueve.webp') { foreach ($intento in 1..3) {
-  Abre $f; $vistos = @(); $reloj = [Diagnostics.Stopwatch]::StartNew(); $cambios = @()
-  while ($reloj.ElapsedMilliseconds -lt 4200) {
-    $c = Punto $mx $my; $n = "$($c.R),$($c.G),$($c.B)"
-    if ($vistos.Count -eq 0 -or $vistos[-1] -ne $n) { $vistos += $n; $cambios += $reloj.ElapsedMilliseconds } }
-  $solo = ($vistos | Sort-Object -Unique) -join ' '
-  $frente = (Get-Process -Id ([V]::AlFrente()) -ErrorAction SilentlyContinue).ProcessName
-  if ($frente -ne 'zas' -and $intento -lt 3) { Write-Host "aviso: $frente tapó a $f; se repite"; Cierra; continue }
-  # Cada cuadro dura 400 ms: en 4,2 s caben unos 10 cambios.
-  Exige ($solo -eq '0,255,0 255,0,0' -and $cambios.Count -ge 9 -and $cambios.Count -le 13) "$f se mueve a su ritmo: $($cambios.Count) cambios, colores $solo"
-  Cierra; break
-} }
+# Cada cuadro dura 400 ms: en 4,2 s caben unos 10 cambios. Lo que se elige en el menú: 0 no repite, 1 sí, 2 lo que haga cada uno.
+foreach ($caso in 'mueve.gif 2 sigue', 'mueve.webp 2 sigue', 'mueve.svg 2 sigue', 'una-vez.svg 2 quieta', 'mueve.gif 0 quieta', 'mueve.svg 0 quieta', 'una-vez.svg 1 vuelve') {
+  $f, $repetir, $espera = $caso -split ' '; Set-ItemProperty HKCU:\Software\Zas RepetirAnimacion ([int]$repetir) -Type DWord
+  foreach ($intento in 1..3) {
+    Abre $f; $vistos = @(); $reloj = [Diagnostics.Stopwatch]::StartNew(); $cambios = @()
+    while ($reloj.ElapsedMilliseconds -lt 4200) {
+      $c = Punto $mx $my; $n = "$($c.R),$($c.G),$($c.B)"
+      if ($vistos.Count -eq 0 -or $vistos[-1] -ne $n) { $vistos += $n; $cambios += $reloj.ElapsedMilliseconds } }
+    $solo = ($vistos | Sort-Object -Unique) -join ' '
+    $frente = (Get-Process -Id ([V]::AlFrente()) -ErrorAction SilentlyContinue).ProcessName
+    if ($frente -ne 'zas' -and $intento -lt 3) { Write-Host "aviso: $frente tapó a $f; se repite"; Cierra; continue }
+    $dos = $solo -eq '0,255,0 255,0,0'; $n = $cambios.Count
+    # El que vuelve a empezar espera un segundo en el final: una vuelta entera dura 1,8 s.
+    $bien = switch ($espera) { 'sigue' { $dos -and $n -ge 9 -and $n -le 13 } 'vuelve' { $dos -and $n -ge 4 -and $n -le 7 } 'quieta' { $solo -eq '0,255,0' } }
+    Exige $bien "$f con la preferencia en $repetir, $espera`: $n cambios, colores $solo"
+    Cierra; break
+  } }
+Remove-ItemProperty HKCU:\Software\Zas RepetirAnimacion
 # --- Cuánto tarda un SVG, y cuánto suma buscar las fuentes del sistema para el primer texto
 $conTexto = "$raiz\tools\muestras\zas.svg"; $sinTexto = Join-Path $env:TEMP 'sin-texto.svg'
 (Get-Content $conTexto) -notmatch '<text' | Set-Content $sinTexto -Encoding ascii

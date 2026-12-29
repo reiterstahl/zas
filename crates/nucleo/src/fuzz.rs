@@ -81,12 +81,23 @@ pub fn svg(datos: &[u8]) {
     let Some(a) = Animado::leer(&entero, [1, 2, 3], &cancelar) else { return };
     let fin = a.fin();
     assert!(fin >= 0.0, "termina en {fin}");
+    let (mut visto, mut previo) = (None, None);
     for t in [0.0, 0.31, 7.7] {
         let corte = a.corte(t);
         assert!(corte >= t && corte.is_finite(), "de {t} se corta en {corte}");
         for t in [t, corte, if fin.is_finite() { fin } else { 1e6 }] {
             if let Ok((m, _)) = a.pintar(t, (60, 40), 1, &cancelar) {
                 entera(&m);
+            }
+            // Y como se ve en la pantalla: cada uno sobre el anterior, solo con lo que cambió.
+            let texto = a.texto(t);
+            let r = a.pintar_texto(&texto, previo.as_ref(), (60, 40), 1, &cancelar);
+            if let Ok((cuadro, arbol)) = r {
+                if let Some(c) = cuadro {
+                    entera(&c.mapa);
+                    assert!(c.sobre(&mut visto).is_some(), "una parte fuera de lugar");
+                }
+                previo = Some(arbol);
             }
         }
     }

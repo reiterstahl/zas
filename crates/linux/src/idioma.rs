@@ -47,7 +47,10 @@ static ESPANOL: Textos = Textos {
     modos: ["Como la última vez", "Siempre a pantalla completa", "Siempre en ventana"],
     cerrar: "Cerrar",
     ver_si_hay_nueva: "Ver si hay una nueva",
-    pagina_version: concat!("https://zas.centeran.com/es/version/#linux-", env!("CARGO_PKG_VERSION")),
+    pagina_version: concat!(
+        "https://zas.centeran.com/es/version/#linux-",
+        env!("CARGO_PKG_VERSION")
+    ),
     sin_navegador: "No se pudo abrir el navegador",
     sin_dialogo: "No hay con qué elegir archivos: abrí la foto desde su carpeta",
     imagenes: "Imágenes",

@@ -5,9 +5,9 @@ use crate::idioma::textos;
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::linux::net::SocketAddrExt;
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::net::{SocketAddr, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use zas_nucleo::EXTENSIONES;
@@ -19,12 +19,13 @@ pub enum Eleccion {
     SinDialogo,
 }
 
-/// Espera a que la persona elija: hay que llamarla desde otro hilo. `ventana` es de quién depende.
-pub fn elegir(ventana: &str) -> Eleccion {
-    if let Ok(uri) = por_portal(ventana) {
+/// Espera a que la persona elija: hay que llamarla desde otro hilo. `ventana` es de quién depende,
+/// y `carpeta`, dónde empezar.
+pub fn elegir(ventana: &str, carpeta: Option<&Path>) -> Eleccion {
+    if let Ok(uri) = por_portal(ventana, carpeta) {
         return uri.and_then(|u| de_uri(&u)).map_or(Eleccion::Ninguna, Eleccion::Foto);
     }
-    por_programa().unwrap_or(Eleccion::SinDialogo)
+    por_programa(carpeta).unwrap_or(Eleccion::SinDialogo)
 }
 
 /// Abre una página en el navegador que haya. `false` si no se pudo.
@@ -38,15 +39,25 @@ fn patrones() -> impl Iterator<Item = String> {
     EXTENSIONES.iter().flat_map(|e| [format!("*.{e}"), format!("*.{}", e.to_uppercase())])
 }
 
-fn por_programa() -> Option<Eleccion> {
+fn por_programa(carpeta: Option<&Path>) -> Option<Eleccion> {
     let t = textos();
     let todos = patrones().collect::<Vec<_>>().join(" ");
-    let zenity = vec![
+    let mut zenity: Vec<OsString> = vec![
         "--file-selection".into(),
-        format!("--title={}", t.abrir_otra),
-        format!("--file-filter={} | {todos}", t.imagenes),
+        format!("--title={}", t.abrir_otra).into(),
+        format!("--file-filter={} | {todos}", t.imagenes).into(),
     ];
-    let kdialog = vec!["--getopenfilename".into(), ".".into(), format!("{} ({todos})", t.imagenes)];
+    if let Some(c) = carpeta {
+        // Con la barra al final se entiende que es una carpeta.
+        let mut a = OsString::from("--filename=");
+        a.push(c.join(""));
+        zenity.push(a);
+    }
+    let kdialog = vec![
+        "--getopenfilename".into(),
+        carpeta.unwrap_or(Path::new(".")).into(),
+        format!("{} ({todos})", t.imagenes).into(),
+    ];
     for (programa, argumentos) in [("zenity", zenity), ("kdialog", kdialog)] {
         let orden = Command::new(programa).args(argumentos).stderr(Stdio::null()).output();
         let Ok(mut salida) = orden else { continue };
@@ -106,7 +117,7 @@ fn conectar() -> io::Result<UnixStream> {
 }
 
 /// La dirección de la foto elegida, o `None` si la persona no eligió ninguna.
-fn por_portal(ventana: &str) -> io::Result<Option<String>> {
+fn por_portal(ventana: &str, carpeta: Option<&Path>) -> io::Result<Option<String>> {
     let mut bus = conectar()?;
     bus.set_read_timeout(Some(Duration::from_secs(20)))?;
     let usuario: String =
@@ -134,7 +145,7 @@ fn por_portal(ventana: &str) -> io::Result<Option<String>> {
     regla.texto(AVISO);
     bus.write_all(&llamada(1, BUS, "Hello", "", &[]))?;
     bus.write_all(&llamada(2, BUS, "AddMatch", "s", &regla.0))?;
-    let pedido = pedir_foto(ventana, &ficha);
+    let pedido = pedir_foto(ventana, &ficha, carpeta);
     bus.write_all(&llamada(3, PORTAL, "OpenFile", "ssa{sv}", &pedido))?;
 
     loop {
@@ -151,7 +162,7 @@ fn por_portal(ventana: &str) -> io::Result<Option<String>> {
     }
 }
 
-fn pedir_foto(ventana: &str, ficha: &str) -> Vec<u8> {
+fn pedir_foto(ventana: &str, ficha: &str, carpeta: Option<&Path>) -> Vec<u8> {
     let t = textos();
     let mut e = Escrito::default();
     e.texto(ventana);
@@ -161,6 +172,16 @@ fn pedir_foto(ventana: &str, ficha: &str) -> Vec<u8> {
         e.texto("handle_token");
         e.firma("s");
         e.texto(ficha);
+        if let Some(c) = carpeta {
+            // Son bytes, terminados en cero. Un portal viejo no lo conoce, y lo pasa por alto.
+            e.alinear(8);
+            e.texto("current_folder");
+            e.firma("ay");
+            e.lista(1, |e| {
+                e.0.extend(c.as_os_str().as_bytes());
+                e.0.push(0);
+            });
+        }
         e.alinear(8);
         e.texto("filters");
         e.firma("a(sa(us))");

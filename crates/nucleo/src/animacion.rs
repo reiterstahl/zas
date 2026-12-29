@@ -277,6 +277,8 @@ fn mover(c: &Compartido, a: &Animado, avisar: impl Fn()) -> Result<(), Error> {
     // Con qué tamaño se dibujó el final.
     let mut terminado = 0;
     let mut achicar = 1.0;
+    // Para un dibujo simple, crear hilos cuesta más que dibujar.
+    let mut hilos = 1;
     let mut pesado = false;
     let mut e = c.estado();
     loop {
@@ -324,13 +326,18 @@ fn mover(c: &Compartido, a: &Animado, avisar: impl Fn()) -> Result<(), Error> {
         let empezo = Instant::now();
         let texto = a.texto(momento);
         if texto != visto || medida != lado_visto {
-            let (mapa, _) = a.pintar_texto(&texto, (medida, medida), nucleos(), &c.cancelar)?;
+            let (mapa, _) = a.pintar_texto(&texto, (medida, medida), hilos, &c.cancelar)?;
             (visto, lado_visto) = (texto, medida);
             let costo = empezo.elapsed();
             if !entregar(c, mapa, &avisar) {
                 return Ok(());
             }
-            if !quieto && costo > DEMASIADO_LENTO && repite {
+            // Recién con todos los hilos se sabe si es lento.
+            let con_todos = hilos >= nucleos();
+            if costo > PASO / 2 {
+                hilos = nucleos();
+            }
+            if con_todos && !quieto && costo > DEMASIADO_LENTO && repite {
                 // Ya no hay nada que repetir: llega hasta su final, y si no tiene, queda como está.
                 pesado = true;
                 c.estado().natural = None;
@@ -338,7 +345,7 @@ fn mover(c: &Compartido, a: &Animado, avisar: impl Fn()) -> Result<(), Error> {
                     return Ok(());
                 }
             }
-            if costo > LENTO && medida > 800 {
+            if con_todos && costo > LENTO && medida > 800 {
                 achicar *= 0.8;
             }
         }

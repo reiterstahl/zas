@@ -133,7 +133,10 @@ pub struct App {
     mostrada: Option<Mostrada>,
     animacion: Option<(PathBuf, Animacion)>,
     /// El último cuadro que se mostró, sin girar.
-    cuadro: Option<Mapa>,
+    cuadro: Option<Arc<Mapa>>,
+    /// Hay otro cuadro listo. Se lo toma recién cuando se puede mostrar: con la ventana minimizada o la
+    /// pantalla apagada, la animación espera sin gastar nada.
+    hay_cuadro: bool,
     /// Cuartos de vuelta que se le dieron a la foto actual. Las demás se ven como vienen.
     giro: u8,
     error: Option<String>,
@@ -196,6 +199,7 @@ pub fn correr(ventana: Box<dyn Ventana>, foto: Option<PathBuf>, tiempos: Tiempos
         mostrada: None,
         animacion: None,
         cuadro: None,
+        hay_cuadro: false,
         giro: 0,
         error: None,
         esperando: None,
@@ -255,6 +259,10 @@ impl App {
                 hubo = true;
             }
             self.vencer();
+            if self.hay_cuadro && self.ventana.lista() {
+                self.hay_cuadro = false;
+                self.avanzar();
+            }
             if self.sucia && self.ventana.lista() {
                 hubo |= self.pintar()?;
             }
@@ -457,7 +465,7 @@ impl App {
                 self.completar();
                 self.sucia = true;
             }
-            Mensaje::Cuadro => self.avanzar(),
+            Mensaje::Cuadro => self.hay_cuadro = true,
             Mensaje::LetrasListas => {
                 self.letras.listas = true;
                 self.sucia = true;
@@ -540,7 +548,7 @@ impl App {
         if m.ruta == *ruta
             && let Some(cuadro) = a.tomar()
         {
-            // Un SVG ya viene a la medida: no hace falta tenerlo en varios tamaños.
+            let cuadro = Arc::new(cuadro);
             m.completa = Completa::Lista(girado(&cuadro, m.giro, self.vista.rectangulo().2));
             self.cuadro = Some(cuadro);
             self.sucia = true;
@@ -650,7 +658,12 @@ impl App {
     fn elegir(&mut self) {
         if !std::mem::replace(&mut self.eligiendo, true) {
             let (b, de) = (self.buzon.clone(), self.ventana.nombre());
-            std::thread::spawn(move || b.mandar(Mensaje::Eleccion(elegir::elegir(&de))));
+            // El diálogo se abre en la carpeta de la foto que se está viendo.
+            let carpeta = self.galeria.as_ref().and_then(|g| g.actual().parent());
+            let carpeta = carpeta.map(PathBuf::from);
+            std::thread::spawn(move || {
+                b.mandar(Mensaje::Eleccion(elegir::elegir(&de, carpeta.as_deref())));
+            });
         }
     }
 
@@ -1079,7 +1092,11 @@ impl App {
 }
 
 /// `visible`: el ancho con el que se lo va a ver.
-fn girado(m: &Mapa, giro: u8, visible: f64) -> Niveles {
-    let m = Orientacion::NORMAL.girar(giro).copiar(m, nucleos());
+fn girado(m: &Arc<Mapa>, giro: u8, visible: f64) -> Niveles {
+    let m = match giro {
+        0 => m.clone(),
+        _ => Orientacion::NORMAL.girar(giro).copiar(m, nucleos()).into(),
+    };
+    // Un SVG ya viene a la medida: no hace falta tenerlo en varios tamaños.
     if m.ancho as f64 <= visible * 1.5 { Niveles::uno(m) } else { Niveles::nuevos(m) }
 }

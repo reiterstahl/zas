@@ -1,5 +1,6 @@
 //! Dibuja con el procesador, directo en la memoria que muestra la pantalla.
 
+use std::sync::Arc;
 use zas_nucleo::marca::TINTA;
 use zas_nucleo::{Dibujo, Mapa, Rectangulo, nucleos};
 
@@ -16,6 +17,8 @@ pub fn bgrx([r, g, b]: [u8; 3]) -> [u8; 4] {
 
 /// Desde acá interesa ver los píxeles, y no que se confundan.
 const DE_CERCA: f64 = 3.0;
+/// Con menos píxeles que estos, otro hilo no ayuda: crearlo cuesta más.
+const POR_HILO: usize = 1 << 18;
 
 impl Area<'_> {
     pub fn vaciar(&mut self) {
@@ -82,7 +85,11 @@ impl Area<'_> {
                 }
             }
         };
-        let por_hilo = alto.div_ceil(nucleos().clamp(1, 8)).max(64);
+        let hilos = (ancho * alto / POR_HILO).clamp(1, nucleos().clamp(1, 8));
+        if hilos == 1 {
+            return pintar(0, self.pixeles);
+        }
+        let por_hilo = alto.div_ceil(hilos);
         std::thread::scope(|s| {
             for (i, trozo) in self.pixeles.chunks_mut(por_hilo * ancho * 4).enumerate() {
                 let pintar = &pintar;
@@ -143,19 +150,20 @@ impl Area<'_> {
 }
 
 /// La foto en varios tamaños, cada uno la mitad del anterior: achicada mucho de una vez se ve dentada.
-pub struct Niveles(Vec<Mapa>);
+pub struct Niveles(Vec<Arc<Mapa>>);
 
 impl Niveles {
-    pub fn nuevos(m: Mapa) -> Self {
-        let mut todos = vec![m];
+    pub fn nuevos(m: impl Into<Arc<Mapa>>) -> Self {
+        let mut todos = vec![m.into()];
         while let Some(u) = todos.last().filter(|u| u.ancho.min(u.alto) > 1024) {
-            todos.push(zas_nucleo::reducir(u, u.ancho.div_ceil(2), u.alto.div_ceil(2)));
+            let mitad = zas_nucleo::reducir(u, u.ancho.div_ceil(2), u.alto.div_ceil(2));
+            todos.push(mitad.into());
         }
         Self(todos)
     }
 
-    pub fn uno(m: Mapa) -> Self {
-        Self(vec![m])
+    pub fn uno(m: impl Into<Arc<Mapa>>) -> Self {
+        Self(vec![m.into()])
     }
 
     /// El más chico que alcanza para verse con ese ancho.

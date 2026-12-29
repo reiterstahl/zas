@@ -54,6 +54,29 @@ impl Lienzo {
         unsafe { std::slice::from_raw_parts(self.pixeles, self.ancho * self.alto * 4) }
     }
 
+    /// Lo que no es igual en los dos: izquierda, arriba, ancho y alto. Nada si son de otra medida.
+    pub fn diferencia(&self, otro: &Self) -> Option<[usize; 4]> {
+        if (self.ancho, self.alto) != (otro.ancho, otro.alto) {
+            return None;
+        }
+        let paso = self.ancho * 4;
+        let filas = || self.bytes().chunks_exact(paso).zip(otro.bytes().chunks_exact(paso));
+        let Some(arriba) = filas().position(|(a, b)| a != b) else { return Some([0; 4]) };
+        let abajo = self.alto - filas().rev().position(|(a, b)| a != b)?;
+        let (mut desde, mut hasta) = (self.ancho, 0);
+        for (a, b) in filas().take(abajo).skip(arriba) {
+            // Solo importa lo que agrande el rectángulo.
+            let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+            if a[..desde] != b[..desde] {
+                desde = a.iter().zip(b).position(|(a, b)| a != b)?;
+            }
+            if a[hasta..] != b[hasta..] {
+                hasta = self.ancho - a.iter().zip(b).rev().position(|(a, b)| a != b)?;
+            }
+        }
+        Some([desde, arriba, hasta - desde, abajo - arriba])
+    }
+
     fn partes(&mut self) -> (&mut [u8], &mut [u8]) {
         let todos =
             unsafe { std::slice::from_raw_parts_mut(self.pixeles, self.ancho * self.alto * 4) };
@@ -208,6 +231,26 @@ mod pruebas {
             assert!(bien[..barra * ancho * 4].iter().all(|&b| b == 0), "la barra no se toca");
             let tinta = bien.as_chunks::<4>().0.iter().filter(|p| **p == bgrx(TINTA)).count();
             assert_eq!(tinta, ancho * (alto - barra) - 35);
+        }
+    }
+
+    #[test]
+    fn encuentra_lo_que_cambio() {
+        let nuevo = || Lienzo::nuevo(9, 6, 0).unwrap();
+        let (a, mut b) = (nuevo(), nuevo());
+        assert_eq!(a.diferencia(&b), Some([0; 4]));
+        assert_eq!(a.diferencia(&Lienzo::nuevo(6, 9, 0).unwrap()), None);
+        for (cambian, esperado) in [
+            (vec![(4, 3)], [4, 3, 1, 1]),
+            (vec![(0, 0)], [0, 0, 1, 1]),
+            (vec![(8, 5)], [8, 5, 1, 1]),
+            (vec![(6, 1), (2, 3), (4, 4)], [2, 1, 5, 4]),
+            (vec![(0, 0), (8, 5)], [0, 0, 9, 6]),
+        ] {
+            b.partes().1.fill(0);
+            cambian.iter().for_each(|(x, y)| b.partes().1[(y * 9 + x) * 4 + 1] = 7);
+            assert_eq!(b.diferencia(&a), Some(esperado), "{cambian:?}");
+            assert_eq!(a.diferencia(&b), Some(esperado), "{cambian:?}");
         }
     }
 

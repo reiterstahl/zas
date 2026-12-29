@@ -31,6 +31,8 @@ const MINIMO: (i32, i32) = (240, 180);
 const BARRA: i32 = 36;
 /// Lo que mide un paso de la rueda cuando no viene contado.
 const PASO: f64 = 15.0;
+/// Dos cuadros más juntos que esto son de algo que se está moviendo.
+const SEGUIDO: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
 struct Estado {
@@ -156,6 +158,8 @@ pub struct Wayland {
     recorte: Option<wp_viewport::WpViewport>,
     ventana: Option<xdg_toplevel::XdgToplevel>,
     memorias: Vec<Memoria>,
+    /// La que se está viendo, y desde cuándo.
+    ultima: Option<(u32, Instant)>,
     contador: u32,
     /// El cursor, donde el escritorio no tiene los suyos para prestar.
     flecha: Option<(wl_surface::WlSurface, u32)>,
@@ -213,6 +217,7 @@ impl Wayland {
             recorte,
             ventana: None,
             memorias: Vec::new(),
+            ultima: None,
             contador: 0,
             flecha: None,
         })
@@ -353,7 +358,16 @@ impl Ventana for Wayland {
             queda
         });
         let libre = |x: &Memoria| x.lienzo.is_some() && x.libre.load(Relaxed) && sirve(x);
-        let i = match self.memorias.iter().position(libre) {
+        // Con otra más se puede comparar con lo que se ve. Solo vale la pena si algo se está moviendo.
+        let quieta = self.ultima.is_none_or(|u| u.1.elapsed() > SEGUIDO);
+        let otra = |x: &Memoria| self.ultima.is_none_or(|u| u.0 != x.numero);
+        let sola = self.memorias.iter().filter(|x| sirve(x)).count() < 2;
+        let i = match self
+            .memorias
+            .iter()
+            .position(|x| libre(x) && otra(x))
+            .or_else(|| self.memorias.iter().position(libre).filter(|_| quieta || !sola))
+        {
             Some(i) => i,
             // Con dos alcanza casi siempre; algún escritorio retiene una más.
             None if self.memorias.iter().filter(|x| sirve(x)).count() < 3 => {
@@ -368,6 +382,11 @@ impl Ventana for Wayland {
 
     fn presentar(&mut self, l: Lienzo) -> Res<()> {
         let (w, h) = (l.ancho as i32, l.alto as i32);
+        // Si se dice qué cambió, el escritorio no tiene que volver a dibujar todo.
+        let antes = self.ultima.and_then(|u| self.memorias.iter().find(|m| m.numero == u.0));
+        let cambio = antes.and_then(|m| l.diferencia(m.lienzo.as_ref()?));
+        let [x, y, cw, ch] = cambio.map_or([0, 0, w, h], |c| c.map(|v| v as i32));
+        self.ultima = Some((l.numero, Instant::now()));
         let m = self.memorias.iter_mut().find(|m| m.numero == l.numero).ok_or("lienzo ajeno")?;
         m.libre.store(false, Relaxed);
         m.lienzo = Some(l);
@@ -376,7 +395,7 @@ impl Ventana for Wayland {
             r.set_destination(self.e.medida.0.max(1), self.e.medida.1.max(1));
         }
         self.superficie.attach(Some(&m.cuadro), 0, 0);
-        self.superficie.damage_buffer(0, 0, w, h);
+        self.superficie.damage_buffer(x, y, cw.max(1), ch.max(1));
         self.superficie.frame(&self.q, ());
         self.superficie.commit();
         self.e.en_camino = true;

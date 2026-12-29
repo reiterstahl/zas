@@ -206,7 +206,7 @@ For 64-bit (x86-64) distributions with glibc 2.28 or later, on Wayland and X11. 
 - **Debian, Ubuntu and derivatives:** download `zas_1.5.0_amd64.deb` and install it with `sudo apt install ./zas_1.5.0_amd64.deb`.
 - **Any other:** download `Zas-linux-1.5.0-x86_64.tar.gz`, extract it wherever you like and open `bin/zas`.
 
-It has been tested on desktops without a screen, with Openbox, Sway and Weston, and not yet on a PC with Linux installed. For now it does not open HEIC or AVIF, photos cannot be dropped on it, and the background options and the opening effect are only on Windows.
+It has been tested on Zorin OS 18 with GNOME, in a virtual machine, and on virtual screens with Openbox, Sway and Weston. It has not been tried yet on a physical PC with Linux, nor on KDE. For now it does not open HEIC or AVIF, photos cannot be dropped on it, and the background options and the opening effect are only on Windows.
 
 ### HEIC and AVIF on Windows
 

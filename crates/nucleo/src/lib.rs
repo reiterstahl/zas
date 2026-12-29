@@ -17,7 +17,7 @@ mod permiso;
 mod pila;
 mod vista;
 
-pub use animacion::Animacion;
+pub use animacion::{Animacion, Cambio, Cuadro};
 pub use cargador::{Cargador, Resultado};
 pub use color::icc_de_heif;
 pub use escalar::{estirar, reducir};
@@ -32,6 +32,7 @@ pub use pila::proteger_la_pila;
 pub use vista::{Rectangulo, Vista};
 
 /// Imagen en memoria, 4 bytes por píxel (BGRX), filas contiguas de arriba hacia abajo.
+#[derive(Clone)]
 pub struct Mapa {
     pub ancho: usize,
     pub alto: usize,

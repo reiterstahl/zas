@@ -341,11 +341,10 @@ impl App {
         let (Some((ruta, a)), Some(m)) = (&self.animacion, &mut self.mostrada) else { return };
         // El aviso pudo ser de una animación anterior, que ya no está.
         if m.ruta == *ruta
-            && let Some(cuadro) = a.tomar()
-            && let Some(i) = girado(&cuadro, m.giro)
+            && a.tomar(&mut self.cuadro).is_some()
+            && let Some(i) = self.cuadro.as_ref().and_then(|c| girado(c, m.giro))
         {
             m.completa = Completa::Lista(i);
-            self.cuadro = Some(cuadro);
             self.pintar();
         }
     }

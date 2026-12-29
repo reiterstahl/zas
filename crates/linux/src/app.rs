@@ -545,9 +545,16 @@ impl App {
     fn avanzar(&mut self) {
         let (Some((ruta, a)), Some(m)) = (&self.animacion, &mut self.mostrada) else { return };
         // El aviso pudo ser de una animación anterior, que ya no está.
-        if m.ruta == *ruta
-            && let Some(cuadro) = a.tomar()
-        {
+        if m.ruta != *ruta {
+            return;
+        }
+        // Lo que está a la vista es el mismo mapa: se lo suelta para retocarlo sin copiarlo.
+        if self.cuadro.is_some() {
+            m.completa = Completa::No;
+        }
+        let mut visto = self.cuadro.take().map(Arc::unwrap_or_clone);
+        a.tomar(&mut visto);
+        if let Some(cuadro) = visto {
             let cuadro = Arc::new(cuadro);
             m.completa = Completa::Lista(girado(&cuadro, m.giro, self.vista.rectangulo().2));
             self.cuadro = Some(cuadro);

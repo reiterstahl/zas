@@ -11,7 +11,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, pose};
-use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos};
+use zas_nucleo::{
+    Animacion, Cambio, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos,
+};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 pub const PACIENCIA: Duration = Duration::from_millis(150);
@@ -427,11 +429,20 @@ impl App {
         };
         // El aviso pudo ser de una animación anterior, que ya no está.
         if m.ruta == *ruta
-            && let Some(cuadro) = a.tomar()
-            && let Some(t) = subir_girado(gpu, &cuadro, m.giro)
+            && let Some(cambio) = a.tomar(&mut self.cuadro)
+            && let Some(cuadro) = &self.cuadro
         {
-            m.completa = Completa::Lista(t);
-            self.cuadro = Some(cuadro);
+            let retocada = match (&m.completa, cambio) {
+                (Completa::Lista(t), Cambio::Parte { x, y, ancho, alto }) if m.giro == 0 => {
+                    gpu.retocar(t, cuadro, (x, y, ancho, alto)).is_ok()
+                }
+                _ => false,
+            };
+            if !retocada {
+                // Si falla, la textura vieja tampoco sirve: le faltaría esta parte.
+                m.completa =
+                    subir_girado(gpu, cuadro, m.giro).map_or(Completa::No, Completa::Lista);
+            }
             self.pintar();
         }
     }

@@ -11,7 +11,7 @@ A simple image viewer for Windows, Mac and Linux with one obsession: showing you
 
 **[⬇ Download Zas 1.5.0 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.5.0/Instalar-Zas-1.5.0.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.4.0-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.5.0/Zas-portable-1.5.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.0-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.5.0/Zas-portable-1.5.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -195,7 +195,7 @@ The installer is not code-signed, so Windows SmartScreen may show a warning. The
 
 ### Mac (beta)
 
-For macOS 12 or later, on Apple Silicon or Intel. Download `Zas-1.4.0-mac.dmg` from [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.4.0-mac-beta) and drag Zas onto Applications. The beta has no Apple signature, so macOS blocks it the first time: the file `Leeme - Read me.txt`, inside the download, explains how to open it.
+For macOS 12 or later, on Apple Silicon or Intel. Download `Zas-1.5.0-mac.dmg` from [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.5.0-mac-beta) and drag Zas onto Applications. The beta has no Apple signature, so macOS blocks it the first time: the file `Leeme - Read me.txt`, inside the download, explains how to open it.
 
 It has been tested on macOS 15 and 26, on GitHub's machines. The background options and the opening effect are only on Windows for now.
 

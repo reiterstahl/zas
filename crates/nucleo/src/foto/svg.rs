@@ -12,7 +12,7 @@ use resvg::usvg::{
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod animado;
 mod fuentes;
@@ -38,6 +38,10 @@ const MAX_NIVELES: usize = 512;
 /// Un SVG adentro de otro, y así.
 const MAX_INCRUSTADOS: u8 = 3;
 const PILA: usize = 16 << 20;
+/// Reglas de estilo por piezas: a cada una hay que buscarle las suyas.
+const MAX_COMPARACIONES: usize = 150_000_000;
+/// Cuánto se puede demorar la apertura por preparar una animación.
+const MAX_PREPARAR: Duration = Duration::from_millis(400);
 /// Leer es recursivo. Es solo lugar reservado: la memoria se usa si hace falta.
 pub(crate) const PILA_LARGA: usize = 128 << 20;
 
@@ -114,6 +118,13 @@ fn leer(texto: &str, nivel: u8, gasto: &Gasto) -> Result<Tree, Error> {
     let texto = texto.strip_prefix('\u{feff}').unwrap_or(texto).trim_start();
     let xml = usvg::roxmltree::Document::parse_with_options(texto, opciones_de_xml())
         .map_err(|_| Error::Danada)?;
+    let estilos = xml.descendants().filter(|n| n.tag_name().name() == "style");
+    let textos = estilos.flat_map(|n| n.children()).filter_map(|t| t.text());
+    let reglas: usize =
+        textos.map(|t| memchr::memchr2_iter(b'{', b',', t.as_bytes()).count()).sum();
+    if reglas > 0 && reglas.saturating_mul(xml.descendants().count()) > MAX_COMPARACIONES {
+        return Err(Error::Danada);
+    }
     let piezas = revisar::piezas(&xml).ok_or(Error::Danada)?;
     if !gastar(&gasto.piezas, piezas) {
         return Err(Error::Danada);
@@ -160,7 +171,8 @@ fn primero(
     {
         return Ok((mapa, original, a.fin() > 0.0));
     }
-    let (mapa, original) = pintar(&arbol(texto)?, destino, hilos, cancelar, |t| t.papel(fondo))?;
+    let (mapa, original) =
+        pintar(&arbol(texto)?, destino, hilos, cancelar, Papel::Segun(&mut |t| t.papel(fondo)))?;
     Ok((mapa, original, false))
 }
 
@@ -176,6 +188,7 @@ impl Animado {
         if !animado::puede_moverse(texto) {
             return None;
         }
+        let empezo = Instant::now();
         // Los lugares se cuentan desde donde empieza el XML.
         let texto = texto.strip_prefix('\u{feff}').unwrap_or(texto).trim_start();
         let guion = {
@@ -188,11 +201,15 @@ impl Animado {
         let dura = if guion.fin.is_finite() { guion.fin } else { 4.0 };
         let mut tinta = Tinta::default();
         for t in [None, Some(0.0), Some(dura / 2.0), Some(dura)] {
+            if empezo.elapsed() > MAX_PREPARAR {
+                return None;
+            }
             let mut contar = |t: Tinta| {
                 tinta.sumar(t);
                 fondo
             };
-            pintar(&arbol(&guion.en(t)).ok()?, (96, 96), 1, cancelar, &mut contar).ok()?;
+            let papel = Papel::Segun(&mut contar);
+            pintar(&arbol(&guion.en(t)).ok()?, (96, 96), 1, cancelar, papel).ok()?;
         }
         Some(Self { papel: tinta.papel(fondo), guion })
     }
@@ -224,8 +241,15 @@ impl Animado {
         hilos: usize,
         cancelar: &AtomicBool,
     ) -> Result<(Mapa, (usize, usize)), Error> {
-        pintar(&arbol(texto)?, destino, hilos, cancelar, |_| self.papel)
+        pintar(&arbol(texto)?, destino, hilos, cancelar, Papel::Dado(self.papel))
     }
+}
+
+/// Sobre qué se apoya un dibujo.
+enum Papel<'a> {
+    Dado([u8; 3]),
+    /// Se elige según lo que tenga dibujado.
+    Segun(&'a mut dyn FnMut(Tinta) -> [u8; 3]),
 }
 
 fn pintar(
@@ -233,7 +257,7 @@ fn pintar(
     destino: (usize, usize),
     hilos: usize,
     cancelar: &AtomicBool,
-    papel: impl FnOnce(Tinta) -> [u8; 3],
+    papel: Papel,
 ) -> Result<(Mapa, (usize, usize)), Error> {
     let (w, h) = (arbol.size().width() as f64, arbol.size().height() as f64);
     let escala = (LADO / w).min(LADO / h).min((PIXELES / (w * h)).sqrt());
@@ -259,6 +283,7 @@ fn pintar(
 
     let mut mapa = Mapa { ancho, alto, bgrx: vec![0; ancho * alto * 4] };
     let tinta = Mutex::new(Tinta::default());
+    let elige = matches!(papel, Papel::Segun(_));
     por_partes(&mut mapa, filas, hilos, |y, pixeles| {
         if cancelar.load(Relaxed) {
             return;
@@ -266,13 +291,18 @@ fn pintar(
         let filas = pixeles.len() / ancho / 4;
         let mut lienzo = PixmapMut::from_bytes(pixeles, ancho as u32, filas as u32).unwrap();
         resvg::render(arbol, ts.post_translate(0.0, -(y as f32)), &mut lienzo);
-        let t = Tinta::contar(pixeles);
-        tinta.lock().unwrap().sumar(t);
+        if elige {
+            let t = Tinta::contar(pixeles);
+            tinta.lock().unwrap().sumar(t);
+        }
     });
     if cancelar.load(Relaxed) {
         return Err(Error::Cancelada);
     }
-    let fondo = papel(tinta.into_inner().unwrap());
+    let fondo = match papel {
+        Papel::Dado(p) => p,
+        Papel::Segun(elegir) => elegir(tinta.into_inner().unwrap()),
+    };
     por_partes(&mut mapa, filas, hilos, |_, pixeles| apoyar(pixeles, fondo));
     Ok((mapa, original))
 }
@@ -306,14 +336,20 @@ struct Tinta {
 impl Tinta {
     fn contar(pixeles: &[u8]) -> Self {
         let mut t = Self::default();
+        // En un dibujo, casi todos los píxeles son iguales al anterior.
+        let (mut ultimo, mut cubre, mut blanco) = ([0; 4], 0, 0);
+        t.transparente = pixeles.first_chunk() == Some(&ultimo);
         for p in pixeles.as_chunks::<4>().0 {
-            let a = p[3] as u64;
-            t.transparente |= a != 255;
-            t.total += a;
-            // Los colores ya vienen multiplicados por la opacidad.
-            if p[..3].iter().all(|&c| c as u64 * 255 >= a * 225) {
-                t.blanca += a;
+            if *p != ultimo {
+                ultimo = *p;
+                cubre = p[3] as u64;
+                t.transparente |= cubre != 255;
+                // Los colores ya vienen multiplicados por la opacidad.
+                let es = p[..3].iter().all(|&c| c as u64 * 255 >= cubre * 225);
+                blanco = if es { cubre } else { 0 };
             }
+            t.total += cubre;
+            t.blanca += blanco;
         }
         t
     }
@@ -341,13 +377,17 @@ impl Tinta {
 
 /// De RGBA ya multiplicado por la opacidad a BGRX, sobre el fondo.
 fn apoyar(pixeles: &mut [u8], [r, g, b]: [u8; 3]) {
+    let (mut ultimo, mut queda) = ([0; 4], [b, g, r, 255]);
     for p in pixeles.as_chunks_mut::<4>().0 {
-        let falta = 255 - p[3] as u32;
-        p.swap(0, 2);
-        for (c, f) in p.iter_mut().zip([b, g, r]) {
-            *c = (*c as u32 + (f as u32 * falta + 127) / 255).min(255) as u8;
+        if *p != ultimo {
+            ultimo = *p;
+            let falta = 255 - p[3] as u32;
+            queda = [p[2], p[1], p[0], 255];
+            for (c, f) in queda.iter_mut().zip([b, g, r]) {
+                *c = (*c as u32 + (f as u32 * falta + 127) / 255).min(255) as u8;
+            }
         }
-        p[3] = 255;
+        *p = queda;
     }
 }
 
@@ -704,6 +744,42 @@ mod pruebas {
             ("se usa a sí mismo", con("<g id='a'><use xlink:href='#a'/></g>")),
             ("cortado", "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'><path".into()),
             ("html", "<!doctype html><p>hola</p>".into()),
+            (
+                "muchas piezas y reglas animadas",
+                con(&format!(
+                    "<style>@keyframes a{{to{{opacity:0}}}}{}</style>{}",
+                    "g g g .a, g > g + .a{animation:a 1s,a 2s,a 3s}".repeat(3000),
+                    "<g><path class='a' d='M0 0h9v9z'/></g>".repeat(20_000)
+                )),
+            ),
+            (
+                "animaciones con miles de momentos",
+                con(&format!(
+                    "<style>@keyframes a{{{}}}.a{{animation:a 1s infinite}}</style>{}",
+                    "0%,50%,to{transform:rotate(1deg) scale(2);d:x}".repeat(9000),
+                    "<rect class='a' width='9' height='9'/>".repeat(900)
+                )),
+            ),
+            (
+                "agranda hasta el infinito",
+                con("<style>@keyframes a{to{transform:scale(1e300) translate(1e300px,1e300%);\
+                stroke-dasharray:1e-300;font-size:1e300px}}rect{animation:a 1e-9s infinite}</style>\
+                <rect width='9' height='9' stroke='red'><animate attributeName='width' dur='1e-300s' \
+                repeatCount='1e300' values='1e308;-1e308'/></rect>"),
+            ),
+            (
+                "se llaman entre ellas",
+                con(&(0..400)
+                    .map(|i| {
+                        format!(
+                            "<rect width='1' height='1'><animate id='n{i}' attributeName='x' to='9' \
+                             dur='1ms' begin='0;n{}.end;n{}.begin+1ms'/></rect>",
+                            (i + 1) % 400,
+                            (i * 7) % 400
+                        )
+                    })
+                    .collect::<String>()),
+            ),
         ] {
             let t = std::time::Instant::now();
             let r = ver(&svg, (1920, 1080), 4).map(|f| (f.mapa.ancho, f.mapa.alto));

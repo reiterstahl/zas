@@ -15,6 +15,8 @@ use valores::{Curva, Matriz, Medida, QUIETA, Valor, es_de_mover, escribir_matriz
 const MAX_TEXTO: usize = 4 << 20;
 const MAX_PIEZAS: usize = 5000;
 const MAX_PISTAS: usize = 20_000;
+/// Entre todas las pistas.
+const MAX_MOMENTOS: usize = 100_000;
 /// Reglas por piezas: buscar a cuáles les toca cada una.
 const MAX_COMPARACIONES: usize = 20_000_000;
 
@@ -191,7 +193,7 @@ impl Guion {
         let hoja = css::Hoja::leer(xml);
         let reglas = StyleSheet::parse(&hoja.reglas);
         let mut piezas: HashMap<NodeId, Pieza> = HashMap::new();
-        let mut pistas = 0;
+        let (mut pistas, mut cuantos) = (0, 0);
 
         for c in smil::cambios(xml) {
             if matches!(c.propiedad.as_str(), "id" | "class" | "style" | "href") {
@@ -218,6 +220,10 @@ impl Guion {
                 propiedades.sort_unstable();
                 propiedades.dedup();
                 propiedades.retain(|p| es_de_estilo(p) || es_de_forma(p));
+                cuantos += momentos.len() * propiedades.len();
+                if cuantos > MAX_MOMENTOS {
+                    return None;
+                }
                 for p in propiedades {
                     let Some(momentos) = momentos_de(p, momentos, uso.curva) else { continue };
                     let pista = Pista { momentos, suma: false, tiempo: Tiempo::Css(uso.clone()) };

@@ -1,5 +1,5 @@
 ﻿# Mira la pantalla sin pausa mientras Zas abre una foto, y falla si algo parpadea.
-# Pensado para GitHub Actions: cambia las preferencias del usuario que lo corre.
+# Pensado para GitHub Actions; en una máquina en uso, deja las preferencias de Zas como estaban.
 param([string]$Zas = "$(Split-Path $PSScriptRoot)\dist\zas.exe", [int]$Veces = 4)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
@@ -32,6 +32,7 @@ public static class M {
 }
 '@
 [void][M]::SetProcessDPIAware()
+. $PSScriptRoot\probar-comun.ps1
 $P = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $mx = [int]($P.Width / 2); $my = [int]($P.Height / 2)
 $dir = Join-Path $env:TEMP 'parpadeo'; New-Item -ItemType Directory -Force $dir | Out-Null
 $b = New-Object Drawing.Bitmap 1500, 1500; $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::Blue)
@@ -42,16 +43,12 @@ $enorme = New-Object Drawing.Bitmap 8000, 8000; $g = [Drawing.Graphics]::FromIma
 $g.DrawImage($b, 0, 0, 8000, 8000); $g.Dispose(); $enorme.Save("$dir\c.png")
 # Pesa lo suficiente para que se decodifique y se pinte por franjas, con la ventana tapada.
 $enorme.Save("$dir\d.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $enorme.Dispose(); $b.Dispose()
-$verde = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-Command', @'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 0; $f.WindowState = 2; $f.ShowInTaskbar = $false
-$f.BackColor = [Drawing.Color]::FromArgb(0, 200, 0); [Windows.Forms.Application]::Run($f)
-'@
-Start-Sleep 4
-if (-not (Test-Path HKCU:\Software\Zas)) { New-Item HKCU:\Software\Zas | Out-Null }
+Pon-Fondo; Start-Sleep 3
+Guarda-Preferencias
 function Pref($n, $v) { Set-ItemProperty HKCU:\Software\Zas $n $v -Type DWord }
 Pref Presentado 1; Pref AlAbrir 1; Pref ColorFondo 0xFF0000
-$xBorde = $mx - [int]($P.Height * 0.4)
+# Un punto azul en todas: las de 1500 no se agrandan, y las de 8000 llenan el alto de la pantalla.
+$xBorde = $mx - [int]([Math]::Min(750, $P.Height / 2) * 0.8)
 $script:fallas = 0
 function Tecla([byte]$k) { [M]::keybd_event($k, 0, 0, 0); [M]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 250 }
 # Abre el menú en una esquina, lejos de la fila que se mira, y elige «Mucha (60 %)».
@@ -64,7 +61,7 @@ function Prueba($nombre, $transparencia, $opciones, $fotos = @('a.png', 'b.jpg')
   Pref Transparencia $transparencia; $malas = 0; $ejemplo = $null; $muestras = 0
   foreach ($i in 1..$Veces) {
     $foto = $fotos[$i % $fotos.Count]
-    $v = Start-Process $Zas -ArgumentList "$opciones `"$dir\$foto`"" -PassThru
+    Toma-Frente; $v = Start-Process $Zas -ArgumentList "$opciones `"$dir\$foto`"" -PassThru
     if ($PorMenu) { Start-Sleep -Milliseconds 2200; Elegir-Transparencia }
     $cambios = [M]::Mirar($P.Width, $my, 2200, 12, $xBorde, $mx); $muestras += [M]::Muestras
     $v.Kill(); $v.WaitForExit(); Start-Sleep -Milliseconds 500
@@ -83,6 +80,7 @@ function Prueba($nombre, $transparencia, $opciones, $fotos = @('a.png', 'b.jpg')
     if ($motivos) { $malas++; if (-not $ejemplo) { $ejemplo = "$($motivos -join '; ')`n    " + (($cambios | Select-Object -Last 14) -join "`n    ") } } }
   if ($malas) { Write-Host "FALLA: $nombre`: $malas de $Veces parpadean ($([int]($muestras / $Veces)) muestras por apertura)`n  $ejemplo"; $script:fallas++ }
   else { Write-Host "ok: $nombre`: $Veces aperturas sin parpadeo ($([int]($muestras / $Veces)) muestras por apertura)" } }
+try {
 Prueba 'traslúcida' 60 '--efecto 0'
 Prueba 'traslúcida, con efecto' 60 '--efecto 220'
 Prueba 'traslúcida, gráfica lenta' 60 '--efecto 0 --demora-gpu 400'
@@ -95,5 +93,5 @@ Prueba 'opaca, pintada por franjas' 0 '--efecto 0' @('d.jpg')
 Prueba 'opaca, foto pesada' 0 '--efecto 0' @('c.png')
 Prueba 'opaca, con efecto' 0 '--efecto 220'
 Prueba 'efecto corto, foto pesada' 0 '--efecto 20' @('d.jpg')
-Stop-Process $verde -ErrorAction SilentlyContinue
+} finally { Devuelve-Preferencias; Quita-Fondo }
 Write-Host "Fallas: $script:fallas"; exit [Math]::Min($script:fallas, 1)

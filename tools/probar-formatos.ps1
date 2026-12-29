@@ -1,5 +1,5 @@
 ﻿# Prueba los formatos que decodifica Windows (HEIC y AVIF), los perfiles de color y las animaciones.
-# Pensado para GitHub Actions. Con -Falta heic se espera el aviso de que falta ese códec.
+# Pensado para GitHub Actions; en una máquina en uso, deja las preferencias de Zas como estaban. Con -Falta heic se espera el aviso de que falta ese códec.
 param([string]$Falta = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
@@ -14,6 +14,7 @@ public static class V {
 }
 '@
 [void][V]::SetProcessDPIAware()
+. $PSScriptRoot\probar-comun.ps1
 # En una máquina recién creada, Windows 11 muestra encima su configuración inicial y el menú Inicio.
 Get-Process WWAHost, UserOOBEBroker, CloudExperienceHost*, StartMenuExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 $raiz = Split-Path $PSScriptRoot; $cap = Join-Path $raiz 'capturas'; New-Item -ItemType Directory -Force $cap | Out-Null
@@ -26,10 +27,9 @@ function Punto($x, $y) { $b = Captura $x $y 1 1; $c = $b.GetPixel(0, 0); $b.Disp
 # Los códecs de video redondean: un poco de tolerancia no oculta un color mal convertido.
 function Cerca($c, $r, $g, $b, $tol) {
   [Math]::Abs($c.R - $r) -le $tol -and [Math]::Abs($c.G - $g) -le $tol -and [Math]::Abs($c.B - $b) -le $tol }
-# Las máquinas de GitHub abren ventanas por su cuenta: se apartan antes de cada foto.
-$escritorio = New-Object -ComObject Shell.Application
+# Las máquinas de GitHub abren ventanas por su cuenta: se tapan antes de cada foto.
 function Abre($archivo, $intento = 1) {
-  $escritorio.MinimizeAll(); Start-Sleep -Milliseconds 400
+  Toma-Frente
   $script:visor = Start-Process "$raiz\dist\zas.exe" -ArgumentList "`"$raiz\tools\muestras\$archivo`"" -PassThru
   foreach ($i in 1..200) { if ([V]::FindWindow('Zas', "$archivo - Zas") -ne 0) { break }; Start-Sleep -Milliseconds 50 }
   Start-Sleep -Milliseconds 2500; $b = Captura 0 0 $P.Width $P.Height; $b.Save("$cap\$archivo.png"); $e = $b.GetPixel(4, $P.Height - 8); $b.Dispose()
@@ -38,14 +38,15 @@ function Abre($archivo, $intento = 1) {
   # En Windows 11 ARM, la búsqueda, la terminal y OneDrive se abren solos y tapan a cualquier programa.
   if ($frente -in 'SearchHost', 'StartMenuExperienceHost', 'WindowsTerminal', 'OneDrive' -and $intento -lt 4) {
     Write-Host "aviso: $frente tapó a $archivo; se repite"
-    # La terminal puede ser la de esta prueba: alcanza con minimizarla, y de eso se encarga Abre.
+    # La terminal puede ser la de esta prueba: alcanza con taparla, y de eso se encarga Abre.
     if ($frente -ne 'WindowsTerminal') { Stop-Process -Name $frente -Force -ErrorAction SilentlyContinue }
     Cierra; Start-Sleep 2
     Abre $archivo ($intento + 1); return }
   Exige ((Cerca $e 22 24 29 1) -and $frente -eq 'zas') "$archivo ocupa toda la pantalla: $e, al frente $frente" }
 function Cierra { if (-not $script:visor.HasExited) { $script:visor.Kill(); $script:visor.WaitForExit() }; Start-Sleep -Milliseconds 300 }
 
-if (-not (Test-Path HKCU:\Software\Zas)) { New-Item HKCU:\Software\Zas | Out-Null }
+Pon-Fondo; Guarda-Preferencias
+try {
 Set-ItemProperty HKCU:\Software\Zas Presentado 1 -Type DWord
 Start-Sleep 15; Get-Process StartMenuExperienceHost, SearchHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Write-Host "Pantalla $($P.Width)x$($P.Height); $([Environment]::OSVersion.Version); $env:PROCESSOR_ARCHITECTURE"
@@ -122,4 +123,5 @@ foreach ($i in 1..40) {
   if (-not $v.WaitForExit(8000)) { $colgadas++; $v.Kill(); $v.WaitForExit() } }
 $lineas = @(Get-Content $tiempos); $lineas | Select-Object -Last 6 | Write-Host
 Exige ($colgadas -eq 0 -and $lineas.Count -eq 40) "40 aperturas seguidas: $colgadas colgadas, $($lineas.Count) completas"
+} finally { Devuelve-Preferencias; Quita-Fondo }
 Write-Host "Fallas: $script:fallas"; exit [Math]::Min($script:fallas, 1)

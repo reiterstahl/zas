@@ -428,7 +428,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "medidor"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "turbojpeg",
  "windows",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "zas"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "embed-resource",
  "windows",
@@ -1360,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "zas-linux"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "libc",
  "wayland-client",
@@ -1371,7 +1371,7 @@ dependencies = [
 
 [[package]]
 name = "zas-mac"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "dispatch2",
  "libc",
@@ -1387,7 +1387,7 @@ dependencies = [
 
 [[package]]
 name = "zas-nucleo"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "image",
  "libwebp-sys",

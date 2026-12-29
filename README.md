@@ -21,7 +21,7 @@ Sibling of **[Pidi](https://github.com/reiterstahl/pidi)**, the PDF reader, and 
 
 **[⬇ Download Zas 1.5.2 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Instalar-Zas-1.5.2.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Zas-portable-1.5.2.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.6.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Zas-portable-1.5.2.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -211,12 +211,16 @@ It has been tested on macOS 15 and 26, on GitHub's machines. The background opti
 
 ### Linux (beta)
 
-For 64-bit (x86-64) distributions with glibc 2.28 or later, on Wayland and X11. From [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-linux-beta):
+For 64-bit (x86-64) distributions with glibc 2.28 or later, on Wayland and X11. From [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.6.0-linux-beta):
 
-- **Debian, Ubuntu and derivatives:** download `zas_1.5.2_amd64.deb` and install it with `sudo apt install ./zas_1.5.2_amd64.deb`.
-- **Any other:** download `Zas-linux-1.5.2-x86_64.tar.gz`, extract it wherever you like and open `bin/zas`.
+- **Debian, Ubuntu and derivatives:** download `zas_1.6.0_amd64.deb` and install it with `sudo apt install ./zas_1.6.0_amd64.deb`.
+- **Any other:** download `Zas-linux-1.6.0-x86_64.tar.gz`, extract it wherever you like and open `bin/zas`.
 
-It has been tested on Zorin OS 18 with GNOME, in a virtual machine, and on virtual screens with Openbox, Sway and Weston. It has not been tried yet on a physical PC with Linux, nor on KDE. For now it does not open HEIC or AVIF, photos cannot be dropped on it, and the background options and the opening effect are only on Windows.
+It has been tested on Zorin OS 18 with GNOME, in a virtual machine, and on virtual screens with Openbox, Sway and Weston. It has not been tried yet on a physical PC with Linux, nor on KDE. The background options and the opening effect are only on Windows for now.
+
+#### HEIC and AVIF on Linux
+
+Zas opens these with your distribution's libheif. The `.deb` usually installs it for you; if something is missing, Zas tells you which package to install. Fedora does not include the HEIC decoder: it comes in `libheif-freeworld`, from [RPM Fusion](https://rpmfusion.org).
 
 ### HEIC and AVIF on Windows
 
@@ -300,7 +304,8 @@ The random-file test runs again every week. Everything is in this repository: se
 | [image](https://github.com/image-rs/image) | PNG, WebP, GIF and BMP |
 | [resvg](https://github.com/linebender/resvg) | SVG. Zas works out the animations |
 | [moxcms](https://github.com/awxkee/moxcms) | Color profiles |
-| Windows Imaging Component | HEIC and AVIF |
+| Windows Imaging Component | HEIC and AVIF on Windows |
+| [libheif](https://github.com/strukturag/libheif) | HEIC and AVIF on Linux, the one that comes with the system |
 | [NSIS](https://nsis.sourceforge.io) | Installer |
 | [wayland-rs](https://github.com/Smithay/wayland-rs) and [x11rb](https://github.com/psychon/x11rb) | Window, keyboard and mouse on Linux, without GTK or Qt |
 | Docker, MinGW-w64 and Wine | Building and testing for Windows from Linux |

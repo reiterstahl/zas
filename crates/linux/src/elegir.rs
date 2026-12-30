@@ -9,7 +9,7 @@ use std::os::linux::net::SocketAddrExt;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::net::{SocketAddr, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 use zas_nucleo::EXTENSIONES;
 
@@ -40,15 +40,9 @@ pub enum DeColor {
 pub fn color(ventana: &str, actual: [u8; 3]) -> DeColor {
     let [r, g, b] = actual;
     let hexa = format!("#{r:02x}{g:02x}{b:02x}");
-    let zenity = ["--color-selection".into(), format!("--color={hexa}")];
-    let kdialog = ["--getcolor".into(), "--default".into(), hexa];
-    let mut programas = [("zenity", &zenity[..]), ("kdialog", &kdialog[..])];
-    if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE")) {
-        programas.reverse();
-    }
-    for (programa, argumentos) in programas {
-        let orden = Command::new(programa).args(argumentos).stderr(Stdio::null()).output();
-        let Ok(salida) = orden else { continue };
+    let zenity = vec!["--color-selection".into(), format!("--color={hexa}").into()];
+    let kdialog = vec!["--getcolor".into(), "--default".into(), hexa.into()];
+    if let Some(salida) = preguntar(zenity, kdialog) {
         let texto = String::from_utf8_lossy(&salida.stdout);
         return leer_color(&texto).map_or(DeColor::Ninguno, DeColor::Elegido);
     }
@@ -95,6 +89,18 @@ fn patrones() -> impl Iterator<Item = String> {
     EXTENSIONES.iter().flat_map(|e| [format!("*.{e}"), format!("*.{}", e.to_uppercase())])
 }
 
+/// Con el programa del escritorio que haya. Nada si no hay ninguno.
+fn preguntar(zenity: Vec<OsString>, kdialog: Vec<OsString>) -> Option<Output> {
+    let mut programas = [("zenity", zenity), ("kdialog", kdialog)];
+    if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE")) {
+        programas.reverse();
+    }
+    let correr = |(programa, argumentos): (&str, Vec<OsString>)| {
+        Command::new(programa).args(argumentos).stderr(Stdio::null()).output().ok()
+    };
+    programas.into_iter().find_map(correr)
+}
+
 fn por_programa(carpeta: Option<&Path>) -> Option<Eleccion> {
     let t = textos();
     let todos = patrones().collect::<Vec<_>>().join(" ");
@@ -114,19 +120,15 @@ fn por_programa(carpeta: Option<&Path>) -> Option<Eleccion> {
         carpeta.unwrap_or(Path::new(".")).into(),
         format!("{} ({todos})", t.imagenes).into(),
     ];
-    for (programa, argumentos) in [("zenity", zenity), ("kdialog", kdialog)] {
-        let orden = Command::new(programa).args(argumentos).stderr(Stdio::null()).output();
-        let Ok(mut salida) = orden else { continue };
-        if salida.stdout.last() == Some(&b'\n') {
-            salida.stdout.pop();
-        }
-        return Some(if salida.status.success() && !salida.stdout.is_empty() {
-            Eleccion::Foto(OsString::from_vec(salida.stdout).into())
-        } else {
-            Eleccion::Ninguna
-        });
+    let mut salida = preguntar(zenity, kdialog)?;
+    if salida.stdout.last() == Some(&b'\n') {
+        salida.stdout.pop();
     }
-    None
+    Some(if salida.status.success() && !salida.stdout.is_empty() {
+        Eleccion::Foto(OsString::from_vec(salida.stdout).into())
+    } else {
+        Eleccion::Ninguna
+    })
 }
 
 /// El primero de los archivos que soltaron. La lista puede venir cortada.

@@ -33,7 +33,7 @@ use wayland_protocols::xdg::xdg_output::zv1::client::{zxdg_output_manager_v1, zx
 
 /// Cómo se llama en las preferencias. En las unidades de Wayland.
 const LUGAR: &str = "ventana-wayland";
-const MINIMO: (i32, i32) = (240, 180);
+const MINIMO: (i32, i32) = (240, 184);
 /// Alto de la barra de título propia, en las unidades de Wayland.
 const BARRA: i32 = 36;
 /// Lo que mide un paso de la rueda cuando no viene contado.
@@ -245,7 +245,9 @@ impl Wayland {
         let [_, _, nw, nh] = preferencias::lugar(LUGAR)
             .filter(|l| l[2] <= w && l[3] <= h)
             .unwrap_or([0, 0, w * 2 / 3, h * 2 / 3]);
-        e.normal = (nw.max(MINIMO.0), nh.max(MINIMO.1));
+        // Múltiplos de 8, para que al 125, 150 o 175 % la ventana mida píxeles enteros. Con medio de más,
+        // el escritorio tiene que estirarla, y la foto pierde nitidez.
+        e.normal = (nw.max(MINIMO.0) & !7, nh.max(MINIMO.1) & !7);
         e.completa = !en_ventana;
         e.con_barra = e.marcos.is_none();
         e.medida = if en_ventana { e.normal } else { (w, h) };

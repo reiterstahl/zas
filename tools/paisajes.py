@@ -127,4 +127,6 @@ for semilla, dibujar in ((4, atardecer), (9, bosque), (6, luna)):
     azar = np.random.default_rng(semilla)
     # Un grano finito, para que los degradados no hagan franjas.
     foto = dibujar(azar) + azar.normal(0, 1.1, (H, W, 1)).astype("f4")
+    if dibujar is luna:
+        foto = foto[:, 216:2016]  # cuadrada, para que alrededor se vea el fondo
     Image.fromarray(np.clip(foto + 0.5, 0, 255).astype("u1")).save(carpeta / f"{dibujar.__name__}.jpg", quality=88, optimize=True)

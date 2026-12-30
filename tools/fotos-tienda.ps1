@@ -9,6 +9,7 @@ using System; using System.Runtime.InteropServices;
 public static class F {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr tras, int x, int y, int w, int a, uint f);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -41,6 +42,7 @@ function Cierra { Get-Process zas -ErrorAction Ignore | Stop-Process -Force; Sta
 
 Pon-Fondo; Guarda-Preferencias
 $script:fondo.f.Invoke([Action]{ $script:fondo.f.BackgroundImage = $fondoPropio })
+$barra = [F]::FindWindow('Shell_TrayWnd', [NullString]::Value); [void][F]::ShowWindow($barra, 0)  # está en el idioma del equipo
 try {
   Pref Presentado 1; [void][F]::SetCursorPos(1919, 540)
   foreach ($i in 'es', 'en') {
@@ -53,14 +55,14 @@ try {
     Pref ModoVentana 1
     $h = Abre "$c\$($n[1]).jpg"; [void][F]::SetWindowPos($h, 0, 330, 90, 1260, 880, 4); Start-Sleep 1; Foto "$i-crudo-2"; Cierra
     Remove-ItemProperty $clave Ventana -ErrorAction Ignore
-    Pref Transparencia 40; Pref ModoVentana 0
+    Pref Transparencia 60; Pref ModoVentana 0
     $null = Abre "$c\$($n[2]).jpg"; Foto "$i-crudo-3"
     # El menú, con las opciones de transparencia a la vista.
     [void][F]::SetCursorPos(860, 330); Tecla 0x5D 700; foreach ($k in 1..4) { Tecla 0x28 }; Tecla 0x27 700; Foto "$i-crudo-4"
     [void][F]::SetCursorPos(1919, 540); Cierra
     Remove-Item $c -Recurse
   }
-} finally { Cierra; Devuelve-Preferencias; Quita-Fondo }
+} finally { [void][F]::ShowWindow($barra, 5); Cierra; Devuelve-Preferencias; Quita-Fondo }
 
 foreach ($i in 'es', 'en') {
   foreach ($n in 1..4) {
@@ -69,8 +71,10 @@ foreach ($i in 'es', 'en') {
 <!DOCTYPE html><meta charset=utf-8><style>
 body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#0C0E11;color:#fff;font-family:'Segoe UI';display:flex;flex-direction:column;align-items:center}
 h1{font-size:54px;font-weight:600;margin:38px 0 0;letter-spacing:-.5px}p{font-size:27px;color:#A9AEB8;margin:6px 0 32px}
-img{width:1536px;height:864px;border-radius:16px;box-shadow:0 0 0 1px #343840}
-</style><h1>$titulo</h1><p>$renglon</p><img src="$i-crudo-$n.png">
+main{width:1536px;height:864px;border-radius:16px;box-shadow:0 0 0 1px #343840;overflow:hidden}
+/* El menú se muestra más de cerca. */
+img{width:1536px}.n4{width:2560px;margin:-250px 0 0 -760px}
+</style><h1>$titulo</h1><p>$renglon</p><main><img class=n$n src="$i-crudo-$n.png"></main>
 "@)
     $foto = "$Carpeta\$i-$n.png"
     $e = Start-Process $edge "--headless=new --disable-gpu --hide-scrollbars --no-first-run --user-data-dir=`"$Carpeta\perfil`" --window-size=1920,1080 --screenshot=`"$foto`" `"file:///$($html.Replace('\', '/'))`"" -PassThru

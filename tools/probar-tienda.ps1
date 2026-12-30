@@ -36,14 +36,14 @@ $raiz = Split-Path $PSScriptRoot; $cap = "$raiz\capturas"; New-Item $cap -ItemTy
 $nombre = (Get-Content "$raiz\tienda\identidad.json" -Raw -Encoding utf8 | ConvertFrom-Json).nombre
 $familia = (Get-AppxPackage $nombre).PackageFamilyName; $datos = "$env:LOCALAPPDATA\Packages\$familia"; $clave = 'HKCU:\Software\Zas'
 . $PSScriptRoot\probar-comun.ps1
-$P = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $mx = [int]($P.Width / 2); $my = [int]($P.Height / 2)
+$pantalla = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $mx = [int]($pantalla.Width / 2); $my = [int]($pantalla.Height / 2)
 $fallas = 0
 function Exige($cond, $t) { if ($cond) { Write-Host "ok: $t" } else { Write-Host "FALLA: $t"; $script:fallas++ } }
 function Espera([scriptblock]$que, $segundos = 10) {
-  $t = [Diagnostics.Stopwatch]::StartNew()
-  while ($t.Elapsed.TotalSeconds -lt $segundos) { if (& $que) { return $true }; Start-Sleep -Milliseconds 50 }
+  $reloj = [Diagnostics.Stopwatch]::StartNew()
+  while ($reloj.Elapsed.TotalSeconds -lt $segundos) { if (& $que) { return $true }; Start-Sleep -Milliseconds 50 }
   $false }
-function Foto($n) { $b = [W]::Captura(0, 0, $P.Width, $P.Height); $b.Save("$cap\$n.png", [Drawing.Imaging.ImageFormat]::Png); $b.Dispose() }
+function Foto($n) { $b = [W]::Captura(0, 0, $pantalla.Width, $pantalla.Height); $b.Save("$cap\$n.png", [Drawing.Imaging.ImageFormat]::Png); $b.Dispose() }
 function Punto($x, $y) { $b = [W]::Captura($x, $y, 1, 1); $c = $b.GetPixel(0, 0); $b.Dispose(); $c }
 function Tecla([byte]$k) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 600 }
 function Ventana { [W]::FindWindow('Zas', [NullString]::Value) }

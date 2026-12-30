@@ -10,7 +10,7 @@ Se llama **Zas Image Viewer**, porque «Zas» a secas no está disponible en la 
 
 ## Decisiones
 
-- **Un solo permiso especial, `runFullTrust`.** Lo necesita cualquier programa de Windows clásico, y Zas recorre la carpeta de la foto que abrís.
+- **Un solo permiso especial, `runFullTrust`.** Lo necesita cualquier programa de Windows clásico, y Zas recorre la carpeta de la foto que abrís. No se pide `unvirtualizedResources`: con Pidi ahorraba entre 10 y 30 ms, pero Microsoft tiene que aprobarlo aparte y las opciones quedarían en el equipo después de desinstalarlo.
 - **Se registra para las mismas 13 extensiones que el instalador.** Una prueba del núcleo lo comprueba.
 - **Quien ya usaba Zas conserva sus opciones.** El paquete puede leer las del instalador, pero no cambiarlas. Si quedan los dos, conviene desinstalar el otro para no ver dos «Zas» en «Abrir con».
 - **El paquete se sube sin firmar.** Lo firma Microsoft al aprobarlo. Esa firma no sirve para el instalador de GitHub.
@@ -26,6 +26,8 @@ El trabajo [Tienda](../.github/workflows/tienda.yml) corre con cada PR que toque
 5. Hace las capturas de la ficha: `es-1` a `es-4` y `en-1` a `en-4`, con los paisajes que dibuja [paisajes.py](../tools/paisajes.py).
 
 El paquete queda en el artefacto `paquete-para-la-tienda`, y las capturas, en `capturas`. Los logos los dibuja [logos-tienda.py](../tools/logos-tienda.py).
+
+El 30 de diciembre de 2026, en un equipo de GitHub y con 30 aperturas de la foto de 24 MP por caso, el instalado con el paquete tardó unos 54 ms más: una mediana de 140 ms contra 86. Con Pidi había dado algo parecido, entre 25 y 64 ms. Es lo que suma Windows al abrir una app de un paquete.
 
 ## Subirlo la primera vez
 

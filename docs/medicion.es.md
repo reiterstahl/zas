@@ -32,7 +32,7 @@ Con `zas.exe` y `medidor.exe` en la misma carpeta, cerrá los visores abiertos, 
 medidor.exe [--corridas 11] [--completo] [--detalle] [--foto archivo] [--solo Nombre] [--visor "Nombre=C:\ruta\visor.exe"]
 ```
 
-Reconoce solo, si están en su carpeta habitual: IrfanView, JPEGView, ImageGlass, FastStone, XnView MP, Honeyview, nomacs, qView, QuickView y Fotos de Windows. Con `--solo` se miden solo los visores cuyo nombre contenga ese texto. Los portables se agregan con `--visor`.
+Reconoce solo, si están en su carpeta habitual: IrfanView, JPEGView, ImageGlass, FastStone, XnView MP, Honeyview, nomacs, qView, QuickView y Fotos de Windows. Con `--solo` se miden solo los visores cuyo nombre contenga ese texto. Los portables se agregan con `--visor`. Con `"Nombre=C:\ruta\visor.exe|@Clase"` se abre como con un doble clic, con el programa que registró esa clase.
 
 Los resultados quedan en `resultados/`:
 

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- El paquete de la Microsoft Store. Lo que va en @ lo completa tools/tienda.ps1; los textos están en tienda/textos. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap3 rescap">
+  <Identity Name="@NOMBRE@" Publisher="@EDITOR@" Version="@VERSION@.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <!-- El reservado en la Store. En Windows, la app se llama «Zas». -->
+    <DisplayName>@TITULO@</DisplayName>
+    <PublisherDisplayName>@AUTOR@</PublisherDisplayName>
+    <Logo>logos\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="es" />
+  </Resources>
+  <Applications>
+    <Application Id="Zas" Executable="zas.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="@MENU@" Description="ms-resource:Descripcion" BackgroundColor="transparent"
+                          Square150x150Logo="logos\Square150x150Logo.png" Square44x44Logo="logos\Square44x44Logo.png" />
+      <!-- Las mismas extensiones que el instalador: lo comprueba una prueba del núcleo. -->
+      <Extensions>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="jpeg" Parameters="&quot;%1&quot;" MultiSelectModel="Document">
+            <uap:DisplayName>ms-resource:JPEG</uap:DisplayName>
+            <uap:Logo>logos\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.jpg</uap:FileType>
+              <uap:FileType>.jpeg</uap:FileType>
+              <uap:FileType>.jpe</uap:FileType>
+              <uap:FileType>.jfif</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="png" Parameters="&quot;%1&quot;" MultiSelectModel="Document">
+            <uap:DisplayName>ms-resource:PNG</uap:DisplayName>
+            <uap:Logo>logos\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.png</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="webp" Parameters="&quot;%1&quot;" MultiSelectModel="Document">
+            <uap:DisplayName>ms-resource:WebP</uap:DisplayName>
+            <uap:Logo>logos\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.webp</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="gif" Parameters="&quot;%1&quot;" MultiSelectModel="Document">
+            <uap:DisplayName>ms-resource:GIF</uap:DisplayName>
+            <uap:Logo>logos\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.gif</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="bmp" Parameters="&quot;%1&quot;" MultiSelectModel="Document">
+            <uap:DisplayName>ms-resource:BMP</uap:DisplayName>
+            <uap:Logo>logos\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.bmp</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="heic" Parameters="&quot;%1&quot;" MultiSelectModel="Document">
+            <uap:DisplayName>ms-resource:HEIC</uap:DisplayName>
+            <uap:Logo>logos\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.heic</uap:FileType>
+              <uap:FileType>.heif</uap:FileType>
+              <uap:FileType>.hif</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="avif" Parameters="&quot;%1&quot;" MultiSelectModel="Document">
+            <uap:DisplayName>ms-resource:AVIF</uap:DisplayName>
+            <uap:Logo>logos\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.avif</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="svg" Parameters="&quot;%1&quot;" MultiSelectModel="Document">
+            <uap:DisplayName>ms-resource:SVG</uap:DisplayName>
+            <uap:Logo>logos\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.svg</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

@@ -1,0 +1,14 @@
+{
+  "es": [
+    ["Doble clic, y ahí está", "La foto a pantalla completa, sin nada alrededor."],
+    ["También en una ventana", "Se mueve desde cualquier parte de la foto, y Zas recuerda dónde la dejaste."],
+    ["El fondo, a tu gusto", "Elegís el color, y cuánto se deja ver el escritorio."],
+    ["Todas las opciones, en un menú", "Clic derecho en la foto. Los cambios se ven en el momento."]
+  ],
+  "en": [
+    ["Double-click, and there it is", "The photo in full screen, with nothing around it."],
+    ["In a window, too", "Drag it from anywhere on the photo. Zas remembers where you left it."],
+    ["Your background, your way", "Pick its color, and how much of the desktop shows through."],
+    ["Every option, in one menu", "Right-click the photo. You see each change right away."]
+  ]
+}

@@ -74,18 +74,21 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
                 let v = valor()?;
                 let (nombre, exe) =
                     v.split_once('=').ok_or("--visor espera Nombre=C:\\ruta.exe")?;
-                // Una ruta no puede llevar «|»: lo que sigue son opciones para el visor.
+                // Una ruta no puede llevar «|»: lo que sigue son opciones para el visor, o «@» y la clase
+                // con la que lo abriría un doble clic.
                 let (exe, args) = exe.split_once('|').unwrap_or((exe, ""));
+                let clase = args.strip_prefix('@').map(HSTRING::from);
+                let args = if clase.is_some() { "" } else { args };
                 lista.push(Visor {
                     nombre: nombre.into(),
                     exe: exe.into(),
                     args: args.split_whitespace().map(String::from).collect(),
-                    clase: None,
+                    clase,
                 });
             }
             _ => {
                 return Err(format!(
-                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--detalle] [--cuadros] [--foto archivo]... [--solo Nombre] [--visor \"Nombre=C:\\ruta.exe|opciones\"]..."
+                    "opción desconocida: {a}\n\nUso: medidor [--corridas 11] [--completo] [--detalle] [--cuadros] [--foto archivo]... [--solo Nombre] [--visor \"Nombre=C:\\ruta.exe|opciones\", o \"|@Clase\" para abrirlo como un doble clic]..."
                 ));
             }
         }

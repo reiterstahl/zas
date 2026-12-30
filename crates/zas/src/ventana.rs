@@ -749,11 +749,16 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         }
         Some(Accion::Idioma(i)) => cambiar_idioma(i),
         Some(Accion::Cerrar) => destruir(hwnd),
-        // Se conecta el navegador, y solo si se pide: Zas nunca usa la red.
+        // Se conecta el navegador o la Store, y solo si se pide: Zas nunca usa la red.
         Some(Accion::VerSiHayNueva) => {
-            if dinamico::abrir_en_navegador(hwnd, textos().pagina_version).is_err() {
+            let (pagina, si_falla) = if dinamico::vino_de_la_tienda() {
+                ("ms-windows-store://downloadsandupdates", textos().sin_tienda)
+            } else {
+                (textos().pagina_version, textos().sin_navegador)
+            };
+            if dinamico::abrir_direccion(hwnd, pagina).is_err() {
                 con_app(|a| {
-                    a.rotular(textos().sin_navegador.into());
+                    a.rotular(si_falla.into());
                     a.pintar();
                 });
             }

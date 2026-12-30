@@ -17,7 +17,7 @@ A simple image viewer for Windows, Mac and Linux with one obsession: showing you
 [![Latest release](https://img.shields.io/github/v/release/reiterstahl/zas?style=flat-square&label=Release&color=FF4F2E&labelColor=343840)](https://github.com/reiterstahl/zas/releases/latest)
 [![License GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-FF4F2E?style=flat-square&labelColor=343840)](LICENSE)
 
-Sibling of **[Pidi](https://github.com/reiterstahl/pidi)**, the PDF reader, and **[Mouser](https://github.com/reiterstahl/mouser)**, which keeps the cursor at the same height between monitors.
+Sibling of **[Pidi](https://github.com/reiterstahl/pidi)**, the PDF reader, and **[Mausi](https://github.com/reiterstahl/mausi)**, which keeps the cursor at the same height between monitors.
 
 **[⬇ Download Zas 1.5.2 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Instalar-Zas-1.5.2.exe)**
 

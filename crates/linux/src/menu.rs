@@ -279,6 +279,9 @@ impl Menu {
     /// `true` si cambió algo que haya que pintar.
     pub fn mouse(&mut self, punto: (f64, f64)) -> bool {
         let antes = std::mem::replace(&mut self.mouse, punto);
+        if antes == punto {
+            return false; // al soltar el botón también avisan, pero no se movió
+        }
         let estaba = (self.abierta, self.raiz.elegido, self.hijo().and_then(|h| h.elegido));
         let sobre_hijo = self.hijo().is_some_and(|h| h.contiene(punto));
         if sobre_hijo {
@@ -442,6 +445,8 @@ mod pruebas {
         for punto in [(790.0, 590.0), (100.0, 100.0)] {
             let mut m = menu(punto, None);
             pintar(&mut m);
+            assert!(!m.mouse(punto), "sin moverse no señala nada");
+            assert_eq!(m.raiz.elegido, None);
             let (x, y, w, h) = m.raiz.caja;
             assert!(x >= 0.0 && y >= 0.0 && x + w <= 800.0 && y + h <= 600.0);
             m.mouse(en(&m.raiz, 0));

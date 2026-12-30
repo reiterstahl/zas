@@ -523,11 +523,12 @@ impl Ventana for Wayland {
         // La foto está en píxeles de la pantalla: con esto, la escala no la vuelve borrosa.
         if let Some(r) = &self.recorte {
             r.set_destination(self.e.medida.0.max(1), self.e.medida.1.max(1));
-            if std::mem::replace(&mut self.era_traslucida, traslucida) != traslucida {
-                let todo = [-1.0; 4];
-                let [x, y, w, h] = if traslucida { [0.0, 0.0, w as f64, h as f64] } else { todo };
-                r.set_source(x, y, w, h);
+            if traslucida {
+                r.set_source(0.0, 0.0, w as f64, h as f64);
+            } else if self.era_traslucida {
+                r.set_source(-1.0, -1.0, -1.0, -1.0); // entera
             }
+            self.era_traslucida = traslucida;
         }
         self.superficie.attach(Some(&m.cuadro), 0, 0);
         self.superficie.damage_buffer(x, y, cw.max(1), ch.max(1));

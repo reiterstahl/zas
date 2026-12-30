@@ -6,7 +6,7 @@ use crate::evento::{
 use crate::memoria::Lienzo;
 use crate::{elegir, preferencias, teclado};
 use std::os::fd::{AsRawFd, RawFd};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::Event;
 use x11rb::protocol::randr::ConnectionExt as _;
@@ -39,6 +39,8 @@ pub struct X11 {
     gc: Gcontext,
     /// Lo estaba antes de pasar a pantalla completa.
     volver_maximizada: bool,
+    /// Al dejar la pantalla completa: ancho, alto, hasta cuándo insistir y cuántas veces.
+    pendiente: Option<([i32; 2], Instant, u8)>,
     /// Con 32 bits por píxel se puede ver lo de atrás; con 24, no.
     profundidad: u8,
     /// Quién mezcla las ventanas entre sí.
@@ -100,6 +102,7 @@ impl X11 {
             nombres: nombres.reply()?,
             mezclador: mezclador.reply()?.atom,
             volver_maximizada: false,
+            pendiente: None,
             profundidad: 24,
             titulo: String::new(),
             color: [0; 3],
@@ -183,6 +186,19 @@ impl X11 {
         self.completa = puestos.contains(&n._NET_WM_STATE_FULLSCREEN);
         self.maximizada = puestos.contains(&n._NET_WM_STATE_MAXIMIZED_VERT)
             && puestos.contains(&n._NET_WM_STATE_MAXIMIZED_HORZ);
+        Ok(())
+    }
+
+    /// GNOME vuelve a poner la barra de título después de dar el tamaño, y se lo descuenta.
+    fn insistir(&mut self) -> Res<()> {
+        let Some(([w, h], hasta, veces)) = self.pendiente else { return Ok(()) };
+        if self.completa || self.maximizada || veces == 0 || Instant::now() > hasta {
+            self.pendiente = None;
+        } else if (w as usize, h as usize) != (self.medidas.ancho, self.medidas.alto) {
+            self.pendiente = Some(([w, h], hasta, veces - 1));
+            let l = ConfigureWindowAux::new().width(w as u32).height(h as u32);
+            self.con.configure_window(self.ventana, &l)?;
+        }
         Ok(())
     }
 
@@ -296,6 +312,7 @@ impl X11 {
                     (self.medidas.ancho, self.medidas.alto) = nueva;
                     llegaron.push(Evento::Medidas);
                 }
+                self.insistir()?;
             }
             Event::PropertyNotify(e) if e.atom == self.nombres._NET_WM_STATE => {
                 self.leer_estado()?;
@@ -616,6 +633,7 @@ impl Ventana for X11 {
         if completa {
             self.recordar();
             self.volver_maximizada = self.maximizada;
+            self.pendiente = None;
         } else {
             if self.maximizada && !self.volver_maximizada {
                 // KDE agranda por su cuenta las ventanas que nacen del tamaño de la pantalla.
@@ -625,6 +643,7 @@ impl Ventana for X11 {
             let [x, y, w, h] = self.lugar();
             let l = ConfigureWindowAux::new().x(x).y(y).width(w as u32).height(h as u32);
             self.con.configure_window(self.ventana, &l)?;
+            self.pendiente = Some(([w, h], Instant::now() + Duration::from_secs(1), 3));
         }
         self.completa = completa;
         Ok(())

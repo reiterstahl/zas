@@ -65,6 +65,8 @@ struct Estado {
     acostada: bool,
     /// En las unidades de Wayland, que no son píxeles si la pantalla tiene escala.
     pantalla_logica: (i32, i32),
+    /// La que dice el monitor: solo números enteros, redondeada para arriba.
+    escala_entera: i32,
     medida: (i32, i32),
     /// Tamaño al que vuelve al dejar la pantalla completa.
     normal: (i32, i32),
@@ -223,6 +225,11 @@ impl Wayland {
         }
         if e.pantalla_logica.0 < 1 || e.pantalla_logica.1 < 1 {
             e.pantalla_logica = e.modo;
+        }
+        if e.pantalla_logica == e.modo && e.escala_entera > 1 {
+            // GNOME al 200 %, con sus ajustes de fábrica, da la pantalla en píxeles y las ventanas no.
+            let k = e.escala_entera;
+            e.pantalla_logica = (e.modo.0 / k, e.modo.1 / k);
         }
         let falta = |que: &str| format!("la sesión de Wayland no ofrece {que}");
         e.ventanas.as_ref().ok_or_else(|| falta("xdg-shell"))?;
@@ -677,7 +684,7 @@ atender!(wl_registry::WlRegistry, (), |e, registro, evento, _extra, q| {
         recortes: wp_viewporter::WpViewporter, 1;
         escalas: wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, 1;
         marcos: zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, 1;
-        pantalla: wl_output::WlOutput, 1;
+        pantalla: wl_output::WlOutput, 2;
         pantallas: zxdg_output_manager_v1::ZxdgOutputManagerV1, 1;
         figuras: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1, 1;
         asiento: wl_seat::WlSeat, 8;
@@ -693,6 +700,7 @@ atender!(wl_output::WlOutput, (), |e, _objeto, evento, _extra, _q| {
         {
             e.modo = (width, height);
         }
+        wl_output::Event::Scale { factor } => e.escala_entera = factor,
         wl_output::Event::Geometry { transform: WEnum::Value(t), .. } => {
             e.acostada = matches!(t, T::_90 | T::_270 | T::Flipped90 | T::Flipped270);
         }

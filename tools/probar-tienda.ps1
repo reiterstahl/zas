@@ -100,7 +100,8 @@ try {
   $antes = @(Get-Process msedge, chrome, firefox -ErrorAction Ignore).Count
   Tecla 0x5D; Foto tienda-3-menu; Tecla 0x26; Tecla 0x0D; Start-Sleep 5; Foto tienda-4-la-store
   Exige (@(Get-Process msedge, chrome, firefox -ErrorAction Ignore).Count -eq $antes) 'no abre el navegador'
-  $hay = Get-Process WinStore.App -ErrorAction Ignore; Write-Host "  la Store $(if ($hay) { 'se abrió' } else { 'no está en este Windows' })"
+  # Un Windows Server no trae la Store: ahí, Windows pregunta con qué abrir la dirección.
+  $hay = Get-Process WinStore.App, OpenWith -ErrorAction Ignore; Exige $hay "le pide la Store a Windows: $($hay.Name)"
   $hay | Stop-Process -Force -ErrorAction Ignore; Get-Process zas -ErrorAction Ignore | Stop-Process -Force
 
   Write-Host '== desinstalarlo, con Zas abierto'

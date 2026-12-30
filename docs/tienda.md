@@ -27,7 +27,7 @@ El trabajo [Tienda](../.github/workflows/tienda.yml) corre con cada PR que toque
 
 El paquete queda en el artefacto `paquete-para-la-tienda`, y las capturas, en `capturas`. Los logos los dibuja [logos-tienda.py](../tools/logos-tienda.py).
 
-El 30 de diciembre de 2026, en un equipo de GitHub y con 30 aperturas de la foto de 24 MP por caso, el instalado con el paquete tardó unos 54 ms más: una mediana de 140 ms contra 86. Con Pidi había dado algo parecido, entre 25 y 64 ms. Es lo que suma Windows al abrir una app de un paquete.
+El 30 de diciembre de 2026, en dos equipos de GitHub y con 30 aperturas de la foto de 24 MP por caso, el paquete tardó 54 y 62 ms más: una mediana de 140 y 141 ms, contra 86 y 80. Con Pidi había dado algo parecido, entre 25 y 64 ms. Es lo que suma Windows al abrir una app de un paquete.
 
 ## Subirlo la primera vez
 

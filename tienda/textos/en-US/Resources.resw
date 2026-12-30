@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Descripcion" xml:space="preserve"><value>A simple, very fast image viewer.</value></data>
+  <data name="JPEG" xml:space="preserve"><value>JPEG image</value></data>
+  <data name="PNG" xml:space="preserve"><value>PNG image</value></data>
+  <data name="WebP" xml:space="preserve"><value>WebP image</value></data>
+  <data name="GIF" xml:space="preserve"><value>GIF image</value></data>
+  <data name="BMP" xml:space="preserve"><value>BMP image</value></data>
+  <data name="HEIC" xml:space="preserve"><value>HEIC image</value></data>
+  <data name="AVIF" xml:space="preserve"><value>AVIF image</value></data>
+  <data name="SVG" xml:space="preserve"><value>SVG image</value></data>
+</root>

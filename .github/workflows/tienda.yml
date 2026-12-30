@@ -1,0 +1,134 @@
+# El paquete para la Microsoft Store. Lo arma con los mismos archivos que se entregan, lo usa instalado y le pasa la
+# revisión previa de Microsoft. Subirlo a Partner Center es siempre a mano. Ver docs/tienda.md.
+name: Tienda
+on:
+  workflow_dispatch:
+  push:
+    branches: ["prueba-tienda/**"]
+  pull_request:
+    paths: ["tienda/**", "crates/zas/**", "crates/medidor/**", "tools/*tienda*", "tools/probar-comun.ps1", ".github/workflows/tienda.yml", "Cargo.*"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/compilar.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programas
+          path: |
+            dist/zas.exe
+            dist/medidor.exe
+            dist/LICENCIAS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  paquete:
+    needs: compilar
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programas
+          path: p
+      - name: Armar el paquete
+        shell: powershell
+        run: |
+          New-Item entrega -ItemType Directory | Out-Null
+          $v = (Select-String Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          tools\tienda.ps1 -Programa p -Salida "entrega\Zas-$v.msix" | Out-Null
+          Copy-Item "entrega\Zas-$v.msix" prueba.msix; Get-FileHash "entrega\Zas-$v.msix", p\zas.exe | Format-List; (Get-Item prueba.msix).Length
+      # El que se sube va sin firmar: el certificado inventado solo sirve para probarlo.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paquete-para-la-tienda
+          path: entrega
+          if-no-files-found: error
+          retention-days: 30
+      - name: La revisión previa de Microsoft
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          tools\instalar-tienda.ps1 -Paquete prueba.msix
+          $k = 'C:\Program Files (x86)\Windows Kits\10\App Certification Kit\appcert.exe'
+          & $k reset; & $k test -appxpackagepath "$pwd\prueba.msix" -reportoutputpath "$pwd\informe.xml"
+          [xml]$x = Get-Content informe.xml
+          $x.SelectNodes('//TEST') | ForEach-Object { "$($_.RESULT.InnerText) · $($_.NAME) · opcional $($_.OPTIONAL)"; $_.MESSAGES.MESSAGE.TEXT }
+          "Total: $($x.REPORT.OVERALL_RESULT)"; if ($x.REPORT.OVERALL_RESULT -ne 'PASS') { exit 1 }
+
+  usar:
+    needs: compilar
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programas
+          path: p
+      - name: Instalar el paquete, y los códecs de Microsoft para AVIF
+        shell: powershell
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          tools\tienda.ps1 -Programa p -Salida "$pwd\prueba.msix" | Out-Null; tools\instalar-tienda.ps1 -Paquete "$pwd\prueba.msix"
+          foreach ($id in '9PMMSR1CGPWG', '9MVZQVXJBQ9V') {
+            winget install --id $id --source msstore --accept-source-agreements --accept-package-agreements --silent | Out-Null }
+          exit 0
+      - name: Usarlo como una persona
+        shell: powershell
+        run: tools\probar-tienda.ps1 -Paquete "$pwd\prueba.msix"
+      - name: Las capturas de la ficha
+        if: always()
+        shell: powershell
+        run: tools\fotos-tienda.ps1 -Exe p\zas.exe -Carpeta capturas\ficha
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: capturas
+          path: capturas
+          retention-days: 7
+
+  # Cuánto tarda en abrir con doble clic, contra el mismo Zas sin paquete. Informa: el paquete siempre suma algo.
+  medir:
+    needs: compilar
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programas
+          path: p
+      - shell: powershell
+        run: |
+          tools\tienda.ps1 -Programa p -Salida prueba.msix | Out-Null; tools\instalar-tienda.ps1 -Paquete prueba.msix
+          foreach ($c in 'Instalador', 'Control') {
+            $k = "HKCU:\Software\Classes\Zas.$c\shell\open\command"; New-Item $k -Force | Out-Null
+            Set-ItemProperty $k '(default)' "`"$pwd\p\zas.exe`" `"%1`"" }
+          $s = Get-AppxPackage (Get-Content tienda\identidad.json -Raw | ConvertFrom-Json).nombre
+          $clase = (Get-Item HKCU:\Software\Classes\.jpg\OpenWithProgids).Property | Where-Object {
+            (Get-ItemProperty "HKCU:\Software\Classes\$_\Application" -ErrorAction Ignore).AppUserModelID -like "$($s.PackageFamilyName)!*" }
+          if (-not $clase) { throw 'el paquete no registró los .jpg' }
+          (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
+          p\medidor.exe --solo Ninguno --corridas 31 --visor "instalador=$pwd\p\zas.exe|@Zas.Instalador" `
+            --visor "control=$pwd\p\zas.exe|@Zas.Control" --visor "tienda=$($s.InstallLocation)\zas.exe|@$clase"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools\velocidad.py (Get-ChildItem -Recurse medidas.csv).FullName --titulo 'Con doble clic: paquete contra instalador' `
+            --nueva tienda --contra instalador --control instalador control --salida veredicto.md
+          $v = [IO.File]::ReadAllText("$pwd\veredicto.md"); Write-Host $v; [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $v); exit 0

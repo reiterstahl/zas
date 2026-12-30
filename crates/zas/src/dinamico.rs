@@ -62,7 +62,20 @@ pub fn esperar_a_dwm() -> Result<()> {
     }
 }
 
-pub fn abrir_en_navegador(hwnd: HWND, direccion: &str) -> Result<()> {
+/// Si Zas vino de la Microsoft Store: ahí lo actualiza Windows.
+pub fn vino_de_la_tienda() -> bool {
+    type F = unsafe extern "system" fn(*mut u32, *mut u16) -> i32;
+    const NO_ENTRA: i32 = 122; // ERROR_INSUFFICIENT_BUFFER: hay un nombre, y no se le dio lugar.
+    let Ok(f) = funcion(w!("kernelbase.dll"), s!("GetCurrentPackageFamilyName")) else {
+        return false;
+    };
+    unsafe {
+        let f: F = std::mem::transmute(f);
+        f(&mut 0, std::ptr::null_mut()) == NO_ENTRA
+    }
+}
+
+pub fn abrir_direccion(hwnd: HWND, direccion: &str) -> Result<()> {
     type F = unsafe extern "system" fn(HWND, PCWSTR, PCWSTR, PCWSTR, PCWSTR, i32) -> isize;
     const MOSTRAR: i32 = 1; // SW_SHOWNORMAL
     let nada = PCWSTR::null();

@@ -158,16 +158,21 @@ mod pruebas {
     }
 
     #[test]
-    fn el_instalador_registra_las_mismas_extensiones() {
-        let guion = include_str!("../../../instalador/zas.nsi");
-        let mut registradas: Vec<&str> = guion
-            .lines()
-            .filter_map(|l| l.trim().strip_prefix("!insertmacro ${ACCION} \""))
-            .filter_map(|l| l.split('"').next())
-            .collect();
+    fn se_registran_las_mismas_extensiones() {
+        let instalador = include_str!("../../../instalador/zas.nsi");
+        let tienda = include_str!("../../../tienda/AppxManifest.xml");
         let mut leidas = EXTENSIONES.to_vec();
-        registradas.sort();
         leidas.sort();
-        assert_eq!(registradas, leidas);
+        for (guion, antes, despues) in
+            [(instalador, "!insertmacro ${ACCION} \"", '"'), (tienda, "<uap:FileType>.", '<')]
+        {
+            let mut registradas: Vec<&str> = guion
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix(antes))
+                .filter_map(|l| l.split(despues).next())
+                .collect();
+            registradas.sort();
+            assert_eq!(registradas, leidas);
+        }
     }
 }

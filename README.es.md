@@ -235,6 +235,10 @@ Zas los abre con los decodificadores de Windows. Windows 11 suele traerlos; si f
 
 Windows no entrega la transparencia de estos dos formatos: las partes transparentes se ven negras.
 
+## Privacidad
+
+Zas no junta ni manda ningún dato. No se conecta a Internet, no pide permisos de administrador y no cambia tus imágenes. Solo lee la imagen que abrís y las otras de su carpeta. Lo único que guarda son tus opciones; en Windows, se borran al desinstalarlo. El menú puede abrir una página en tu navegador, y solo si lo tocás.
+
 ## Controles
 
 | Para | Teclado | Ratón |
@@ -323,6 +327,7 @@ La prueba con archivos al azar se repite todas las semanas. Está todo en este r
 | `crates/medidor` | La herramienta de medición |
 | `instalador` | Guion del instalador |
 | `arte` | Logo, icono y animación |
+| `tienda` | [El paquete para la Microsoft Store](docs/tienda.md) |
 | `tools` | Compilación y pruebas |
 
 ## Compilar

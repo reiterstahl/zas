@@ -38,7 +38,7 @@ medidor.exe [--corridas 11] [--completo] [--detalle] [--foto file] [--solo Name]
 | `--completo` | Also test the 12 and 45 MP photos, and a portrait one |
 | `--detalle` | Also measure the final image and peak memory |
 | `--solo` | Only viewers whose name contains this text |
-| `--visor` | Add a viewer by path; can be repeated |
+| `--visor` | Add a viewer by path; can be repeated. `"Name=C:\path\viewer.exe\|@Class"` opens it as a double-click would, with the program that registered that class |
 
 These are found automatically when installed in their usual folder: IrfanView, JPEGView, ImageGlass, FastStone, XnView MP, Honeyview, nomacs, qView, QuickView and Windows Photos. Add portable viewers with `--visor`.
 

@@ -235,6 +235,10 @@ Zas opens these with the decoders built into Windows. Windows 11 usually include
 
 Windows does not pass on the transparency of these two formats, so see-through areas look black.
 
+## Privacy
+
+Zas does not collect or send any data. It never connects to the Internet, does not ask for administrator rights and does not change your images. It only reads the image you open and the others in its folder. The only thing it saves is your options; on Windows, uninstalling removes them. The menu can open a page in your browser, and only when you click it.
+
 ## Controls
 
 | Action | Keyboard | Mouse |
@@ -323,6 +327,7 @@ The random-file test runs again every week. Everything is in this repository: se
 | `crates/medidor` | The benchmark tool |
 | `instalador` | Installer script |
 | `arte` | Logo, icon and animation |
+| `tienda` | [The Microsoft Store package](docs/tienda.md) (in Spanish) |
 | `tools` | Build and test scripts |
 
 The code and its comments are written in Spanish.

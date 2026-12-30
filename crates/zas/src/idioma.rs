@@ -49,6 +49,7 @@ pub struct Textos {
     /// La versión va después del «#»: el navegador no se la manda a nadie.
     pub pagina_version: &'static str,
     pub sin_navegador: &'static str,
+    pub sin_tienda: &'static str,
 
     pub filtro_imagenes: &'static str,
     pub filtro_todos: &'static str,
@@ -96,6 +97,7 @@ static ESPANOL: Textos = Textos {
     ver_si_hay_nueva: "Ver si hay una nueva",
     pagina_version: concat!("https://zas.centeran.com/es/version/#", env!("CARGO_PKG_VERSION")),
     sin_navegador: "No se pudo abrir el navegador",
+    sin_tienda: "No se pudo abrir la Microsoft Store",
 
     filtro_imagenes: "Imágenes",
     filtro_todos: "Todos los archivos",
@@ -145,6 +147,7 @@ static INGLES: Textos = Textos {
     ver_si_hay_nueva: "Check for a newer one",
     pagina_version: concat!("https://zas.centeran.com/version/#", env!("CARGO_PKG_VERSION")),
     sin_navegador: "Could not open the browser",
+    sin_tienda: "Could not open the Microsoft Store",
 
     filtro_imagenes: "Images",
     filtro_todos: "All files",

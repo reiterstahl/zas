@@ -21,7 +21,7 @@ Hermano de **[Pidi](https://github.com/reiterstahl/pidi)**, el lector de PDF, y 
 
 **[⬇ Descargar Zas 1.5.2 para Windows (.exe, 2,3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Instalar-Zas-1.5.2.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/es/)** · [Para Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [Para Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.6.0-linux-beta) · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Zas-portable-1.5.2.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/es/)** · [Para Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [Para Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.7.0-linux-beta) · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Zas-portable-1.5.2.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
@@ -181,7 +181,7 @@ Corridas anteriores, en la PC de escritorio: Zas 1.3.0 con las [opciones de fáb
 - **Fotos de celular siempre derechas**, gracias a la orientación EXIF.
 - **Pantalla completa o ventana:** la ventana se mueve arrastrándola desde cualquier parte de la foto. Zas recuerda el último modo, lugar y tamaño.
 - **El fondo a tu gusto:** elegí el color y cuánto se deja ver el escritorio.
-- **Efecto de apertura (opcional):** la foto crece desde donde hiciste doble clic, animada por Windows a la frecuencia de tu monitor.
+- **Efecto de apertura (opcional):** la foto crece desde donde hiciste doble clic. En Windows la anima el propio sistema, a la frecuencia de tu monitor.
 - **Tu versión a mano:** la muestra el último renglón del menú del clic derecho, y al tocarlo se abre en el navegador una página que dice si hay una más nueva. Zas nunca se conecta.
 - **Liviano:** un programa de unos 6 MB con un instalador de 2,3 MB.
 
@@ -207,16 +207,18 @@ El instalador no tiene firma digital, así que SmartScreen puede mostrar una adv
 
 Para macOS 12 o posterior, con Apple Silicon o Intel. Descargá `Zas-1.5.2-mac.dmg` desde [la página de la beta](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) y arrastrá Zas a Aplicaciones. La beta no tiene firma de Apple, así que macOS la bloquea la primera vez: el archivo `Leeme - Read me.txt`, dentro de la descarga, explica cómo abrirla.
 
-Se probó en macOS 15 y 26, en las máquinas de GitHub. Las opciones de fondo y el efecto de apertura están solo en Windows por ahora.
+Se probó en macOS 15 y 26, en las máquinas de GitHub. Las opciones de fondo y el efecto de apertura todavía no están en Mac.
 
 ### Linux (beta)
 
-Para distribuciones de 64 bits (x86-64) con glibc 2.28 o posterior, en Wayland y X11. Desde [la página de la beta](https://github.com/reiterstahl/zas/releases/tag/v1.6.0-linux-beta):
+Para distribuciones de 64 bits (x86-64) con glibc 2.28 o posterior, en Wayland y X11. Desde [la página de la beta](https://github.com/reiterstahl/zas/releases/tag/v1.7.0-linux-beta):
 
-- **Debian, Ubuntu y derivadas:** descargá `zas_1.6.0_amd64.deb` e instalalo con `sudo apt install ./zas_1.6.0_amd64.deb`.
-- **Las demás:** descargá `Zas-linux-1.6.0-x86_64.tar.gz`, descomprimilo donde quieras y abrí `bin/zas`.
+- **Debian, Ubuntu y derivadas:** descargá `zas_1.7.0_amd64.deb` e instalalo con `sudo apt install ./zas_1.7.0_amd64.deb`.
+- **Las demás:** descargá `Zas-linux-1.7.0-x86_64.tar.gz`, descomprimilo donde quieras y abrí `bin/zas`.
 
-Se probó en Zorin OS 18 con GNOME, en una máquina virtual, y en pantallas virtuales con Openbox, Sway y Weston. Todavía no se probó en una PC física con Linux, ni en KDE. Las opciones de fondo y el efecto de apertura están solo en Windows por ahora.
+Se probó en Zorin OS 18 con GNOME, en una máquina virtual, y en pantallas virtuales con KDE Plasma, GNOME 48, Openbox, Sway y Weston, en KDE y GNOME con escalas del 100 al 200 %. Todavía no se probó en una PC física con Linux.
+
+En Wayland, el fondo traslúcido se ve solo en ventana: a pantalla completa, el sistema pone negro detrás. En X11 se ve también a pantalla completa, si el escritorio mezcla las ventanas, como hacen GNOME y KDE.
 
 #### HEIC y AVIF en Linux
 

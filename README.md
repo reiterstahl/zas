@@ -21,7 +21,7 @@ Sibling of **[Pidi](https://github.com/reiterstahl/pidi)**, the PDF reader, and 
 
 **[⬇ Download Zas 1.5.2 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Instalar-Zas-1.5.2.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.6.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Zas-portable-1.5.2.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.7.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Zas-portable-1.5.2.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -181,7 +181,7 @@ Earlier runs, on the desktop: Zas 1.3.0 with [default options](docs/resultados/2
 - **Phone photos the right way up**, thanks to EXIF orientation.
 - **Full screen or window:** drag the window from anywhere on the photo. Zas remembers the mode, position and size you used last.
 - **Your background:** pick its color and how much of the desktop shows through.
-- **Opening effect (optional):** the photo grows from the spot you double-clicked, animated by Windows at your monitor's refresh rate.
+- **Opening effect (optional):** the photo grows from the spot you double-clicked. On Windows, the system itself animates it at your monitor's refresh rate.
 - **Your version at hand:** the last line of the right-click menu shows it, and opens a page in your browser that says whether there is a newer one. Zas itself never goes online.
 - **Small:** a program of about 6 MB with a 2.3 MB installer.
 
@@ -207,16 +207,18 @@ The installer is not code-signed, so Windows SmartScreen may show a warning. The
 
 For macOS 12 or later, on Apple Silicon or Intel. Download `Zas-1.5.2-mac.dmg` from [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) and drag Zas onto Applications. The beta has no Apple signature, so macOS blocks it the first time: the file `Leeme - Read me.txt`, inside the download, explains how to open it.
 
-It has been tested on macOS 15 and 26, on GitHub's machines. The background options and the opening effect are only on Windows for now.
+It has been tested on macOS 15 and 26, on GitHub's machines. The background options and the opening effect are not on Mac yet.
 
 ### Linux (beta)
 
-For 64-bit (x86-64) distributions with glibc 2.28 or later, on Wayland and X11. From [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.6.0-linux-beta):
+For 64-bit (x86-64) distributions with glibc 2.28 or later, on Wayland and X11. From [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.7.0-linux-beta):
 
-- **Debian, Ubuntu and derivatives:** download `zas_1.6.0_amd64.deb` and install it with `sudo apt install ./zas_1.6.0_amd64.deb`.
-- **Any other:** download `Zas-linux-1.6.0-x86_64.tar.gz`, extract it wherever you like and open `bin/zas`.
+- **Debian, Ubuntu and derivatives:** download `zas_1.7.0_amd64.deb` and install it with `sudo apt install ./zas_1.7.0_amd64.deb`.
+- **Any other:** download `Zas-linux-1.7.0-x86_64.tar.gz`, extract it wherever you like and open `bin/zas`.
 
-It has been tested on Zorin OS 18 with GNOME, in a virtual machine, and on virtual screens with Openbox, Sway and Weston. It has not been tried yet on a physical PC with Linux, nor on KDE. The background options and the opening effect are only on Windows for now.
+It has been tested on Zorin OS 18 with GNOME, in a virtual machine, and on virtual screens with KDE Plasma, GNOME 48, Openbox, Sway and Weston, with KDE and GNOME at scales from 100% to 200%. It has not been tried yet on a physical PC with Linux.
+
+On Wayland, the translucent background shows only in a window: in full screen, the system puts black behind it. On X11 it also shows in full screen, if the desktop blends its windows, as GNOME and KDE do.
 
 #### HEIC and AVIF on Linux
 

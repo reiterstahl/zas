@@ -1,6 +1,7 @@
 //! Lo que Zas recuerda entre una vez y otra, en `~/.config/zas/preferencias`: un renglón por cosa.
 
 use std::path::PathBuf;
+use zas_nucleo::marca::TINTA;
 
 /// Cómo aparece una foto nueva.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -88,6 +89,52 @@ pub fn guardar_repetir(si: Option<bool>) {
     guardar("repetir-animacion", si.map_or("segun-la-imagen", |s| if s { "si" } else { "no" }));
 }
 
+/// Lo que hay alrededor de la foto.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aspecto {
+    pub color: [u8; 3],
+    /// De 0, opaco, a 90 por ciento.
+    pub transparencia: u8,
+}
+
+impl Default for Aspecto {
+    fn default() -> Self {
+        Self { color: TINTA, transparencia: 0 }
+    }
+}
+
+/// `16181d`, con o sin `#` adelante.
+pub fn de_hexa(t: &str) -> Option<[u8; 3]> {
+    let t = t.trim_start_matches('#');
+    let sirve = t.len() == 6 && t.bytes().all(|b| b.is_ascii_hexdigit());
+    let n = u32::from_str_radix(t, 16).ok().filter(|_| sirve)?;
+    Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
+}
+
+pub fn aspecto() -> Aspecto {
+    let fabrica = Aspecto::default();
+    let transparencia = leer("transparencia").and_then(|t| t.parse().ok());
+    Aspecto {
+        color: leer("color-fondo").and_then(|t| de_hexa(&t)).unwrap_or(fabrica.color),
+        transparencia: transparencia.unwrap_or(0).min(90),
+    }
+}
+
+pub fn guardar_aspecto(a: Aspecto) {
+    let [r, g, b] = a.color;
+    guardar("color-fondo", &format!("{r:02x}{g:02x}{b:02x}"));
+    guardar("transparencia", &a.transparencia.to_string());
+}
+
+/// Encendido solo si alguien lo pidió.
+pub fn efecto() -> bool {
+    leer("efecto-apertura").as_deref() == Some("si")
+}
+
+pub fn guardar_efecto(si: bool) {
+    guardar("efecto-apertura", if si { "si" } else { "no" });
+}
+
 /// Izquierda, arriba, ancho y alto. X11 y Wayland usan medidas distintas, cada uno guarda la suya.
 pub fn lugar(de: &str) -> Option<[i32; 4]> {
     let n: Vec<i32> = leer(de)?.split(' ').filter_map(|n| n.parse().ok()).collect();
@@ -113,5 +160,11 @@ mod pruebas {
         );
         assert_eq!(t.lines().count(), 2);
         assert_eq!(cambiar("algo suelto", "a", "1"), "algo suelto\na=1\n");
+    }
+
+    #[test]
+    fn lee_un_color() {
+        assert_eq!((de_hexa("16181d"), de_hexa("#FFffFF")), (Some(TINTA), Some([255; 3])));
+        assert_eq!((de_hexa("fff"), de_hexa("+1618d"), de_hexa("")), (None, None, None));
     }
 }

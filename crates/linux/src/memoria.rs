@@ -1,12 +1,11 @@
 //! Memoria compartida con quien maneja la pantalla: la foto se escribe una sola vez.
 
 use crate::evento::Medidas;
-use crate::pintar::{Area, bgrx};
+use crate::pintar::{Area, Fondo};
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::{Condvar, Mutex, MutexGuard};
-use zas_nucleo::marca::TINTA;
 use zas_nucleo::{Mapa, Parte};
 
 pub struct Lienzo {
@@ -15,6 +14,7 @@ pub struct Lienzo {
     pub alto: usize,
     /// Las primeras filas, que son de la barra de título.
     barra: usize,
+    fondo: Fondo,
     /// Para que la ventana sepa cuál es.
     pub numero: u32,
     pixeles: *mut u8,
@@ -37,17 +37,26 @@ impl Lienzo {
         if p == libc::MAP_FAILED {
             return Err(io::Error::last_os_error());
         }
-        Ok(Self { archivo: archivo.into(), ancho, alto, barra: 0, numero, pixeles: p.cast() })
+        let fondo = Fondo::nuevo([0; 3], 1.0);
+        Ok(Self {
+            archivo: archivo.into(),
+            ancho,
+            alto,
+            barra: 0,
+            fondo,
+            numero,
+            pixeles: p.cast(),
+        })
     }
 
-    /// La misma memoria sirve con barra o sin ella.
-    pub fn con_barra(mut self, barra: usize) -> Self {
-        self.barra = barra.min(self.alto);
+    /// La misma memoria sirve con barra o sin ella, y con cualquier fondo.
+    pub fn con(mut self, barra: usize, fondo: Fondo) -> Self {
+        (self.barra, self.fondo) = (barra.min(self.alto), fondo);
         self
     }
 
-    pub fn sirve(&self, m: &Medidas) -> bool {
-        (self.ancho, self.alto, self.barra) == (m.ancho, m.alto, m.barra)
+    pub fn sirve(&self, m: &Medidas, fondo: Fondo) -> bool {
+        (self.ancho, self.alto, self.barra, self.fondo) == (m.ancho, m.alto, m.barra, fondo)
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -85,13 +94,13 @@ impl Lienzo {
 
     /// Donde va la foto.
     pub fn interior(&mut self) -> Area<'_> {
-        let (ancho, alto) = (self.ancho, self.alto - self.barra);
-        Area { ancho, alto, pixeles: self.partes().1 }
+        let (ancho, alto, fondo) = (self.ancho, self.alto - self.barra, self.fondo);
+        Area { ancho, alto, fondo, pixeles: self.partes().1 }
     }
 
     pub fn cabecera(&mut self) -> Area<'_> {
-        let (ancho, alto) = (self.ancho, self.barra);
-        Area { ancho, alto, pixeles: self.partes().0 }
+        let (ancho, alto, fondo) = (self.ancho, self.barra, self.fondo);
+        Area { ancho, alto, fondo, pixeles: self.partes().0 }
     }
 
     /// Dónde empieza una foto de ese tamaño puesta en el centro, si entra.
@@ -103,10 +112,14 @@ impl Lienzo {
     /// Algunas filas de la foto, desde la `y`.
     fn poner(&mut self, foto: (usize, usize), y: usize, pixeles: &[u8]) -> bool {
         let Some((x, arriba)) = self.lugar(foto) else { return false };
-        let (bytes, paso) = (foto.0 * 4, self.ancho * 4);
+        let (bytes, paso, tapar) = (foto.0 * 4, self.ancho * 4, !self.fondo.es_opaco());
         let filas = self.partes().1.chunks_exact_mut(paso).skip(arriba + y);
         for (fila, de) in filas.zip(pixeles.chunks_exact(bytes)) {
-            fila[x * 4..][..bytes].copy_from_slice(de);
+            let fila = &mut fila[x * 4..][..bytes];
+            fila.copy_from_slice(de);
+            if tapar {
+                fila.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+            }
         }
         true
     }
@@ -114,7 +127,7 @@ impl Lienzo {
     /// El fondo, alrededor de la foto.
     fn rodear(&mut self, foto: (usize, usize)) {
         let Some((x, y)) = self.lugar(foto) else { return };
-        let (paso, tinta) = (self.ancho * 4, bgrx(TINTA));
+        let (paso, tinta) = (self.ancho * 4, self.fondo.0);
         for (i, fila) in self.partes().1.chunks_exact_mut(paso).enumerate() {
             let fila = fila.as_chunks_mut::<4>().0;
             if (y..y + foto.1).contains(&i) {
@@ -206,13 +219,15 @@ impl Adelanto {
 mod pruebas {
     use super::*;
 
+    const FONDO: Fondo = Fondo([9, 8, 7, 100]);
+
     #[test]
     fn por_partes_desordenadas_queda_igual_que_de_una_vez() {
         let foto = Mapa { ancho: 5, alto: 7, bgrx: (0..140).collect() };
         for (ancho, alto, barra) in [(5, 7, 0), (8, 7, 0), (5, 12, 3), (16, 9, 1)] {
             let final_de = |partes: &[(usize, usize)]| {
                 let a = Adelanto::default();
-                a.empezar(Some(Lienzo::nuevo(ancho, alto, 0).unwrap().con_barra(barra)));
+                a.empezar(Some(Lienzo::nuevo(ancho, alto, 0).unwrap().con(barra, FONDO)));
                 for &(y, hasta) in partes {
                     a.parte(Parte {
                         ancho: 5,
@@ -229,7 +244,7 @@ mod pruebas {
             assert_eq!(final_de(&[(4, 7), (0, 2), (2, 4)]), bien);
             assert_eq!(final_de(&[(4, 7), (0, 2)]), bien, "faltan filas");
             assert!(bien[..barra * ancho * 4].iter().all(|&b| b == 0), "la barra no se toca");
-            let tinta = bien.as_chunks::<4>().0.iter().filter(|p| **p == bgrx(TINTA)).count();
+            let tinta = bien.as_chunks::<4>().0.iter().filter(|p| **p == FONDO.0).count();
             assert_eq!(tinta, ancho * (alto - barra) - 35);
         }
     }

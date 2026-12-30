@@ -1,6 +1,8 @@
 //! La ventana con X11, o con Wayland a través de Xwayland.
 
-use crate::evento::{Borde, Boton, Evento, LISTA_DE_ARCHIVOS, MAX_LISTA, Medidas, Res, Ventana};
+use crate::evento::{
+    Borde, Boton, Detras, Evento, LISTA_DE_ARCHIVOS, MAX_LISTA, Medidas, Res, Ventana,
+};
 use crate::memoria::Lienzo;
 use crate::{elegir, preferencias, teclado};
 use std::os::fd::{AsRawFd, RawFd};
@@ -35,6 +37,14 @@ pub struct X11 {
     raiz: Window,
     ventana: Window,
     gc: Gcontext,
+    /// Lo estaba antes de pasar a pantalla completa.
+    volver_maximizada: bool,
+    /// Con 32 bits por píxel se puede ver lo de atrás; con 24, no.
+    profundidad: u8,
+    /// Quién mezcla las ventanas entre sí.
+    mezclador: Atom,
+    titulo: String,
+    color: [u8; 3],
     /// Izquierda, arriba, ancho y alto del monitor donde está el mouse.
     monitor: [i32; 4],
     medidas: Medidas,
@@ -67,6 +77,7 @@ impl X11 {
         let entera = [0, 0, r.width_in_pixels as i32, r.height_in_pixels as i32];
         // Todas las preguntas juntas, para esperar una sola vez.
         let nombres = Nombres::new(&con)?;
+        let mezclador = con.intern_atom(false, format!("_NET_WM_CM_S{pantalla}").as_bytes())?;
         let mouse = con.query_pointer(raiz)?;
         let teclas = con.setup().max_keycode - minimo + 1;
         let simbolos = con.get_keyboard_mapping(minimo, teclas)?;
@@ -87,6 +98,11 @@ impl X11 {
         let monitor = *monitores.iter().find(adentro).or(monitores.first()).unwrap_or(&entera);
         let mut este = Self {
             nombres: nombres.reply()?,
+            mezclador: mezclador.reply()?.atom,
+            volver_maximizada: false,
+            profundidad: 24,
+            titulo: String::new(),
+            color: [0; 3],
             simbolos: simbolos.reply()?,
             con_memoria: con.extension_information(shm::X11_EXTENSION_NAME)?.is_some(),
             con,
@@ -124,6 +140,13 @@ impl X11 {
         let medio = [mx + mw / 6, my + mh / 6, mw * 2 / 3, mh * 2 / 3];
         let [x, y, w, h] = preferencias::lugar(LUGAR).filter(se_ve).unwrap_or(medio);
         [x, y, w.max(MINIMO.0 as i32), h.max(MINIMO.1 as i32)]
+    }
+
+    /// Un formato de colores directos con esos bits por píxel.
+    fn visual(&self, bits: u8) -> Option<Visualid> {
+        let raiz = self.con.setup().roots.iter().find(|r| r.root == self.raiz)?;
+        let d = raiz.allowed_depths.iter().find(|d| d.depth == bits)?;
+        Some(d.visuals.iter().find(|v| v.class == VisualClass::TRUE_COLOR)?.visual_id)
     }
 
     /// Pide algo a quien maneja las ventanas.
@@ -259,6 +282,9 @@ impl X11 {
             _ => None,
         };
         match e {
+            // De la ventana anterior, si hubo que hacer otra.
+            Event::Expose(e) if e.window != self.ventana => {}
+            Event::PropertyNotify(e) if e.window != self.ventana => {}
             Event::Expose(e) if e.count == 0 => {
                 self.expuesta = true;
                 llegaron.push(Evento::Pintar);
@@ -351,18 +377,19 @@ impl Ventana for X11 {
         self.maximizada
     }
 
-    fn crear(&mut self, titulo: &str) -> Res<()> {
+    fn crear(&mut self, titulo: &str, color: [u8; 3]) -> Res<()> {
         let [x, y, ..] = if self.completa { self.monitor } else { self.lugar() };
         let (w, h) = (self.medidas.ancho as u16, self.medidas.alto as u16);
         (self.ventana, self.gc) = (self.con.generate_id()?, self.con.generate_id()?);
         let (con, n) = (&self.con, &self.nombres);
         let raiz =
             con.setup().roots.iter().find(|r| r.root == self.raiz).ok_or("no hay pantalla")?;
-        let [r, g, b] = zas_nucleo::marca::TINTA.map(u32::from);
-        let mut opciones = CreateWindowAux::new()
-            .background_pixel(r << 16 | g << 8 | b)
-            .border_pixel(0)
-            .event_mask(
+        self.color = color;
+        // Si es traslúcida, hasta el primer cuadro no se ve nada.
+        let [r, g, b] = color.map(u32::from);
+        let fondo = if self.profundidad == 32 { 0 } else { r << 16 | g << 8 | b };
+        let mut opciones =
+            CreateWindowAux::new().background_pixel(fondo).border_pixel(0).event_mask(
                 EventMask::EXPOSURE
                     | EventMask::KEY_PRESS
                     | EventMask::KEY_RELEASE
@@ -373,20 +400,18 @@ impl Ventana for X11 {
                     | EventMask::PROPERTY_CHANGE
                     | EventMask::STRUCTURE_NOTIFY,
             );
-        // Con 30 bits por color hay que pedir aparte una de 24.
         let mut visual = raiz.root_visual;
-        if raiz.root_depth != 24 {
-            let de_24 = raiz.allowed_depths.iter().find(|d| d.depth == 24);
-            let v =
-                de_24.and_then(|d| d.visuals.iter().find(|v| v.class == VisualClass::TRUE_COLOR));
-            visual = v.ok_or("la pantalla no tiene color de 24 bits")?.visual_id;
+        // Con 30 bits por color hay que pedir aparte una de 24.
+        if raiz.root_depth != self.profundidad {
+            visual =
+                self.visual(self.profundidad).ok_or("la pantalla no tiene color de 24 bits")?;
             let mapa = con.generate_id()?;
             con.create_colormap(ColormapAlloc::NONE, mapa, self.raiz, visual)?;
             opciones = opciones.colormap(mapa);
         }
         let clase = WindowClass::INPUT_OUTPUT;
         con.create_window(
-            24,
+            self.profundidad,
             self.ventana,
             self.raiz,
             x as i16,
@@ -413,9 +438,14 @@ impl Ventana for X11 {
             atomo,
             &[n._NET_WM_WINDOW_TYPE_NORMAL],
         )?;
+        let mut estado = Vec::new();
         if self.completa {
-            con.change_property32(modo, v, n._NET_WM_STATE, atomo, &[n._NET_WM_STATE_FULLSCREEN])?;
+            estado.push(n._NET_WM_STATE_FULLSCREEN);
         }
+        if self.maximizada {
+            estado.extend([n._NET_WM_STATE_MAXIMIZED_VERT, n._NET_WM_STATE_MAXIMIZED_HORZ]);
+        }
+        con.change_property32(modo, v, n._NET_WM_STATE, atomo, &estado)?;
         // Lugar y tamaño elegidos por la persona, y el mínimo.
         let mut medidas = [0u32; 18];
         medidas[0] = 1 | 2 | 16;
@@ -432,6 +462,39 @@ impl Ventana for X11 {
         self.con.flush()?;
         self.medidas.densidad = self.densidad().unwrap_or(1.0);
         Ok(())
+    }
+
+    fn traslucir(&mut self, si: bool) -> Res<()> {
+        let bits = if si && self.detras() == Detras::Si { 32 } else { 24 };
+        if std::mem::replace(&mut self.profundidad, bits) == bits || self.ventana == 0 {
+            return Ok(());
+        }
+        // En X11 eso se decide al crear la ventana: hay que hacer otra, en el mismo lugar.
+        self.recordar();
+        let titulo = self.titulo.clone();
+        self.con.free_gc(self.gc)?;
+        self.con.destroy_window(self.ventana)?;
+        (self.expuesta, self.leyendo, self.arrastran, self.soltaron) = (false, false, None, None);
+        self.crear(&titulo, self.color)
+    }
+
+    fn es_traslucida(&self) -> bool {
+        self.profundidad == 32
+    }
+
+    fn detras(&self) -> Detras {
+        let quien = || self.con.get_selection_owner(self.mezclador).ok()?.reply().ok();
+        let hay = self.visual(32).is_some() && quien().is_some_and(|q| q.owner != x11rb::NONE);
+        if hay { Detras::Si } else { Detras::Nunca }
+    }
+
+    fn cambia_facil(&self) -> bool {
+        false
+    }
+
+    fn mouse_al_abrir(&self) -> Option<(f64, f64)> {
+        let [x, y, ..] = if self.completa { self.monitor } else { self.lugar() };
+        Some(((self.mouse.0 as i32 - x) as f64, (self.mouse.1 as i32 - y) as f64))
     }
 
     fn eventos(&mut self, llegaron: &mut Vec<Evento>) -> Res<()> {
@@ -500,7 +563,7 @@ impl Ventana for X11 {
                 h,
                 0,
                 0,
-                24,
+                self.profundidad,
                 formato.into(),
                 true,
                 self.ultimo,
@@ -513,7 +576,8 @@ impl Ventana for X11 {
             for (i, p) in l.bytes().chunks(filas * l.ancho * 4).enumerate() {
                 let alto = (p.len() / (l.ancho * 4)) as u16;
                 let y = (i * filas) as i16;
-                self.con.put_image(formato, self.ventana, self.gc, w, alto, 0, y, 0, 24, p)?;
+                let (v, bits) = (self.ventana, self.profundidad);
+                self.con.put_image(formato, v, self.gc, w, alto, 0, y, 0, bits, p)?;
             }
         }
         self.lienzos.push((l, self.ultimo));
@@ -526,6 +590,7 @@ impl Ventana for X11 {
     }
 
     fn titular(&mut self, titulo: &str) -> Res<()> {
+        self.titulo = titulo.into();
         let (n, modo) = (&self.nombres, PropMode::REPLACE);
         self.con.change_property8(
             modo,
@@ -545,14 +610,17 @@ impl Ventana for X11 {
     }
 
     fn poner_completa(&mut self, completa: bool) -> Res<()> {
+        let n = &self.nombres;
+        let agrandada = [n._NET_WM_STATE_MAXIMIZED_VERT, n._NET_WM_STATE_MAXIMIZED_HORZ];
+        self.pedir(n._NET_WM_STATE, [completa.into(), n._NET_WM_STATE_FULLSCREEN, 0, 1, 0])?;
         if completa {
             self.recordar();
-        }
-        self.pedir(
-            self.nombres._NET_WM_STATE,
-            [completa.into(), self.nombres._NET_WM_STATE_FULLSCREEN, 0, 1, 0],
-        )?;
-        if !completa {
+            self.volver_maximizada = self.maximizada;
+        } else {
+            if self.maximizada && !self.volver_maximizada {
+                // KDE agranda por su cuenta las ventanas que nacen del tamaño de la pantalla.
+                self.pedir(self.nombres._NET_WM_STATE, [0, agrandada[0], agrandada[1], 1, 0])?;
+            }
             // Si se abrió a pantalla completa, el escritorio no sabe a qué tamaño volver.
             let [x, y, w, h] = self.lugar();
             let l = ConfigureWindowAux::new().x(x).y(y).width(w as u32).height(h as u32);

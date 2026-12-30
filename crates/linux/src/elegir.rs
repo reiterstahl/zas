@@ -2,6 +2,7 @@
 //! pide por D-Bus. Si no hay portal, sirven los programas de GNOME y de KDE que hacen lo mismo.
 
 use crate::idioma::textos;
+use crate::preferencias::de_hexa;
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::linux::net::SocketAddrExt;
@@ -26,6 +27,61 @@ pub fn elegir(ventana: &str, carpeta: Option<&Path>) -> Eleccion {
         return uri.and_then(|u| de_uri(&u)).map_or(Eleccion::Ninguna, Eleccion::Foto);
     }
     por_programa(carpeta).unwrap_or(Eleccion::SinDialogo)
+}
+
+#[derive(Debug, PartialEq)]
+pub enum DeColor {
+    Elegido([u8; 3]),
+    Ninguno,
+    SinDialogo,
+}
+
+/// Para el fondo. También espera: desde otro hilo.
+pub fn color(ventana: &str, actual: [u8; 3]) -> DeColor {
+    let [r, g, b] = actual;
+    let hexa = format!("#{r:02x}{g:02x}{b:02x}");
+    let zenity = ["--color-selection".into(), format!("--color={hexa}")];
+    let kdialog = ["--getcolor".into(), "--default".into(), hexa];
+    let mut programas = [("zenity", &zenity[..]), ("kdialog", &kdialog[..])];
+    if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE")) {
+        programas.reverse();
+    }
+    for (programa, argumentos) in programas {
+        let orden = Command::new(programa).args(argumentos).stderr(Stdio::null()).output();
+        let Ok(salida) = orden else { continue };
+        let texto = String::from_utf8_lossy(&salida.stdout);
+        return leer_color(&texto).map_or(DeColor::Ninguno, DeColor::Elegido);
+    }
+    // El portal no tiene una paleta, pero deja tomar un color de la pantalla.
+    let ficha = ficha();
+    let mut e = Escrito::default();
+    e.texto(ventana);
+    e.lista(8, |e| {
+        e.alinear(8);
+        e.texto("handle_token");
+        e.firma("s");
+        e.texto(&ficha);
+    });
+    let pedido = ("org.freedesktop.portal.Screenshot", "PickColor", "sa{sv}");
+    match al_portal(pedido, &ficha, &e.0).map(|m| m.color()) {
+        Ok(Some(c)) => c.map_or(DeColor::Ninguno, DeColor::Elegido),
+        _ => DeColor::SinDialogo,
+    }
+}
+
+/// `#rrggbb`, `rgb(22,24,29)` o, en las versiones viejas, `#rrrrggggbbbb`.
+fn leer_color(t: &str) -> Option<[u8; 3]> {
+    let t = t.trim();
+    if let Some(n) = t.strip_prefix("rgb") {
+        let n = n.trim_start_matches('a').strip_prefix('(')?.strip_suffix(')')?;
+        let n: Vec<u8> = n.split(',').take(3).filter_map(|n| n.trim().parse().ok()).collect();
+        return n.try_into().ok();
+    }
+    let t = t.strip_prefix('#').filter(|t| t.is_ascii())?;
+    if t.len() == 12 {
+        return de_hexa(&[&t[..2], &t[4..6], &t[8..10]].concat());
+    }
+    de_hexa(t)
 }
 
 /// Abre una página en el navegador que haya. `false` si no se pudo.
@@ -121,8 +177,25 @@ fn conectar() -> io::Result<UnixStream> {
     Err(io::ErrorKind::NotFound.into())
 }
 
+/// Para reconocer la respuesta.
+fn ficha() -> String {
+    format!("zas{}", std::process::id())
+}
+
 /// La dirección de la foto elegida, o `None` si la persona no eligió ninguna.
 fn por_portal(ventana: &str, carpeta: Option<&Path>) -> io::Result<Option<String>> {
+    let ficha = ficha();
+    let cuerpo = pedir_foto(ventana, &ficha, carpeta);
+    let pedido = ("org.freedesktop.portal.FileChooser", "OpenFile", "ssa{sv}");
+    al_portal(pedido, &ficha, &cuerpo)?.elegida().ok_or(io::ErrorKind::InvalidData.into())
+}
+
+/// Le pide algo al portal y espera lo que conteste la persona.
+fn al_portal(
+    (interfaz, miembro, firma): (&str, &str, &str),
+    ficha: &str,
+    cuerpo: &[u8],
+) -> io::Result<Mensaje> {
     let mut bus = conectar()?;
     bus.set_read_timeout(Some(Duration::from_secs(20)))?;
     let usuario: String =
@@ -138,20 +211,14 @@ fn por_portal(ventana: &str, carpeta: Option<&Path>) -> io::Result<Option<String
 
     const BUS: [&str; 3] =
         ["org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus"];
-    const PORTAL: [&str; 3] = [
-        "org.freedesktop.portal.Desktop",
-        "/org/freedesktop/portal/desktop",
-        "org.freedesktop.portal.FileChooser",
-    ];
+    let portal = ["org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", interfaz];
     const AVISO: &str =
         "type='signal',interface='org.freedesktop.portal.Request',member='Response'";
-    let ficha = format!("zas{}", std::process::id());
     let mut regla = Escrito::default();
     regla.texto(AVISO);
     bus.write_all(&llamada(1, BUS, "Hello", "", &[]))?;
     bus.write_all(&llamada(2, BUS, "AddMatch", "s", &regla.0))?;
-    let pedido = pedir_foto(ventana, &ficha, carpeta);
-    bus.write_all(&llamada(3, PORTAL, "OpenFile", "ssa{sv}", &pedido))?;
+    bus.write_all(&llamada(3, portal, miembro, firma, cuerpo))?;
 
     loop {
         let m = Mensaje::leer(&mut entrada)?;
@@ -160,7 +227,7 @@ fn por_portal(ventana: &str, carpeta: Option<&Path>) -> io::Result<Option<String
             2 if m.responde == 3 => bus.set_read_timeout(None)?,
             3 if m.responde == 3 => return Err(io::ErrorKind::Unsupported.into()),
             4 if m.miembro == "Response" && m.ruta.ends_with(&format!("/{ficha}")) => {
-                return m.elegida().ok_or(io::ErrorKind::InvalidData.into());
+                return Ok(m);
             }
             _ => {}
         }
@@ -323,8 +390,29 @@ impl Mensaje {
         Ok(m)
     }
 
-    /// Del aviso del portal: `ua{sv}`. Afuera, `None` si no se entiende.
     fn elegida(&self) -> Option<Option<String>> {
+        let uri = self.resultado("uris", "as", |l| Some((l.numero()? > 0).then(|| l.texto())))?;
+        match uri {
+            Some(Some(uri)) => Some(Some(uri?.into())),
+            _ => Some(None),
+        }
+    }
+
+    /// Cada parte viene de 0 a 1.
+    fn color(&self) -> Option<Option<[u8; 3]>> {
+        self.resultado("color", "(ddd)", |l| {
+            let mut parte = || Some((l.decimal()?.clamp(0.0, 1.0) * 255.0).round() as u8);
+            Some([parte()?, parte()?, parte()?])
+        })
+    }
+
+    /// Uno de los datos del aviso del portal: `ua{sv}`. Afuera, `None` si no se entiende.
+    fn resultado<'a, T>(
+        &'a self,
+        cual: &str,
+        tipo: &str,
+        leer: impl FnOnce(&mut Leido<'a>) -> Option<T>,
+    ) -> Option<Option<T>> {
         let mut l = Leido { datos: &self.cuerpo, i: 0 };
         if l.numero()? != 0 {
             return Some(None);
@@ -336,9 +424,8 @@ impl Mensaje {
             l.alinear(8);
             let nombre = l.texto()?;
             let firma = l.firma()?;
-            if (nombre, firma) == ("uris", "as") {
-                let vacia = l.numero()? == 0;
-                return Some(if vacia { None } else { Some(l.texto()?.into()) });
+            if (nombre, firma) == (cual, tipo) {
+                return leer(&mut l).map(Some);
             }
             l.saltar(firma.as_bytes(), 0)?;
         }
@@ -369,6 +456,11 @@ impl<'a> Leido<'a> {
     fn numero(&mut self) -> Option<u32> {
         self.alinear(4);
         Some(u32::from_le_bytes(self.tomar(4)?.try_into().ok()?))
+    }
+
+    fn decimal(&mut self) -> Option<f64> {
+        self.alinear(8);
+        Some(f64::from_le_bytes(self.tomar(8)?.try_into().ok()?))
     }
 
     fn texto(&mut self) -> Option<&'a str> {
@@ -489,6 +581,35 @@ mod pruebas {
         assert_eq!(m.elegida(), Some(Some("file:///tmp/a%20b.jpg".into())));
         assert_eq!(leer(&aviso(1, &[])).elegida(), Some(None));
         assert_eq!(leer(&aviso(0, &[])).elegida(), Some(None));
+    }
+
+    #[test]
+    fn entiende_un_color() {
+        let casos = [
+            ("#16181d\n", Some([0x16, 0x18, 0x1d])),
+            ("rgb(22,24,29)\n", Some([22, 24, 29])),
+            ("rgba(255, 0, 7, 0.5)", Some([255, 0, 7])),
+            ("#ffff0000abab", Some([255, 0, 0xab])),
+            ("rgb(300,0)", None),
+            ("#ñandú", None),
+            ("", None),
+        ];
+        for (texto, color) in casos {
+            assert_eq!(leer_color(texto), color, "{texto}");
+        }
+        let mut c = Escrito::default();
+        c.numero(0);
+        c.lista(8, |e| {
+            e.alinear(8);
+            e.texto("color");
+            e.firma("(ddd)");
+            e.alinear(8);
+            [1.0f64, 0.5, 0.0].iter().for_each(|n| e.0.extend(n.to_le_bytes()));
+        });
+        let datos = llamada(7, ["a.b", "/o", "c.d"], "Response", "ua{sv}", &c.0);
+        let m = Mensaje::leer(&mut &datos[..]).unwrap();
+        assert_eq!((m.color(), m.elegida()), (Some(Some([255, 128, 0])), Some(None)));
+        assert_eq!(Mensaje::leer(&mut &aviso(1, &[])[..]).unwrap().color(), Some(None));
     }
 
     #[test]

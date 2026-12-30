@@ -1,14 +1,30 @@
 //! Dibuja con el procesador, directo en la memoria que muestra la pantalla.
 
 use std::sync::Arc;
-use zas_nucleo::marca::TINTA;
 use zas_nucleo::{Dibujo, Mapa, Rectangulo, nucleos};
 
 /// Una zona donde pintar: filas contiguas de `ancho` píxeles BGRX.
 pub struct Area<'a> {
     pub ancho: usize,
     pub alto: usize,
+    /// Lo que va donde no hay foto.
+    pub fondo: Fondo,
     pub pixeles: &'a mut [u8],
+}
+
+/// Un píxel del fondo, con el color ya multiplicado por su opacidad: así lo esperan los escritorios.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fondo(pub [u8; 4]);
+
+impl Fondo {
+    /// `opacidad` va de 0 a 1.
+    pub fn nuevo(color: [u8; 3], opacidad: f64) -> Self {
+        Self(bgrx(color).map(|c| (c as f64 * opacidad).round() as u8))
+    }
+
+    pub fn es_opaco(self) -> bool {
+        self.0[3] == 255
+    }
 }
 
 pub fn bgrx([r, g, b]: [u8; 3]) -> [u8; 4] {
@@ -22,7 +38,7 @@ const POR_HILO: usize = 1 << 18;
 
 impl Area<'_> {
     pub fn vaciar(&mut self) {
-        self.pixeles.as_chunks_mut::<4>().0.fill(bgrx(TINTA));
+        self.pixeles.as_chunks_mut::<4>().0.fill(self.fondo.0);
     }
 
     /// La foto en su lugar, que puede sobresalir, y el fondo alrededor.
@@ -53,7 +69,8 @@ impl Area<'_> {
         };
         let columnas = puntos(izquierda, derecha, x, escala, m.ancho);
         let filas = puntos(arriba, abajo, y, h / m.alto as f64, m.alto);
-        let (origen, tinta) = (m.bgrx.as_chunks::<4>().0, bgrx(TINTA));
+        let (origen, tinta) = (m.bgrx.as_chunks::<4>().0, self.fondo.0);
+        let tapar = !self.fondo.es_opaco();
         let pintar = |desde: usize, trozo: &mut [u8]| {
             for (i, fila) in trozo.chunks_exact_mut(ancho * 4).enumerate() {
                 let fila = fila.as_chunks_mut::<4>().0;
@@ -82,6 +99,9 @@ impl Area<'_> {
                         }
                         p[3] = 255;
                     }
+                }
+                if tapar {
+                    medio.iter_mut().for_each(|p| p[3] = 255);
                 }
             }
         };
@@ -114,7 +134,7 @@ impl Area<'_> {
             };
             for (p, d) in a.iter_mut().zip(de) {
                 let deja = 255 - d[3] as u32;
-                for c in 0..3 {
+                for c in 0..4 {
                     p[c] = (d[c] as u32 + (p[c] as u32 * deja + 127) / 255).min(255) as u8;
                 }
             }
@@ -139,8 +159,10 @@ impl Area<'_> {
                     (radio - p).max(p - (largo as f64 - radio)).max(0.0)
                 };
                 let borde = lejos(fx, x, w).hypot(lejos(fy, y, h));
-                let cubre = ((radio - borde + 0.5).clamp(0.0, 1.0) * opacidad * 256.0) as u32;
-                let p = &mut fila[fx as usize * 4..][..3];
+                // Sin esquinas redondeadas no hay nada que suavizar.
+                let cubre = if radio > 0.0 { (radio - borde + 0.5).clamp(0.0, 1.0) } else { 1.0 };
+                let cubre = (cubre * opacidad * 256.0) as u32;
+                let p = &mut fila[fx as usize * 4..][..4];
                 for (p, c) in p.iter_mut().zip(color) {
                     *p = ((*p as u32 * (256 - cubre) + c as u32 * cubre) >> 8) as u8;
                 }
@@ -175,6 +197,7 @@ impl Niveles {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use zas_nucleo::marca::TINTA;
 
     fn numerada(ancho: usize, alto: usize) -> Mapa {
         let bgrx = (0..ancho * alto).flat_map(|i| [i as u8, (i >> 8) as u8, 7, 255]).collect();
@@ -183,7 +206,8 @@ mod pruebas {
 
     fn con(ancho: usize, alto: usize, hacer: impl FnOnce(&mut Area)) -> Vec<[u8; 4]> {
         let mut pixeles = vec![9; ancho * alto * 4];
-        hacer(&mut Area { ancho, alto, pixeles: &mut pixeles });
+        let fondo = Fondo::nuevo(TINTA, 1.0);
+        hacer(&mut Area { ancho, alto, fondo, pixeles: &mut pixeles });
         pixeles.as_chunks::<4>().0.to_vec()
     }
 
@@ -197,6 +221,22 @@ mod pruebas {
         // Corrida hacia afuera por los cuatro lados.
         let p = con(3, 2, |a| a.foto(&m, (-2.0, -1.0, 6.0, 4.0)));
         assert_eq!(p.iter().map(|p| p[0]).collect::<Vec<_>>(), [8, 9, 10, 14, 15, 16]);
+    }
+
+    #[test]
+    fn el_fondo_traslucido_no_toca_la_foto() {
+        // Hay decodificadores que no llenan el cuarto byte.
+        let m = Mapa { ancho: 2, alto: 2, bgrx: [200, 100, 50, 0].repeat(4) };
+        let fondo = Fondo::nuevo([255, 0, 100], 0.4);
+        assert_eq!((fondo.0, fondo.es_opaco()), ([40, 0, 102, 102], false));
+        for lado in [2.0, 3.0, 8.0] {
+            let mut pixeles = vec![9; 10 * 10 * 4];
+            let mut a = Area { ancho: 10, alto: 10, fondo, pixeles: &mut pixeles };
+            a.foto(&m, (1.0, 1.0, lado, lado));
+            a.caja((9, 9, 1, 1), 0.0, [255; 3], 1.0);
+            let p = pixeles.as_chunks::<4>().0;
+            assert_eq!((p[0], p[11], p[99]), (fondo.0, [200, 100, 50, 255], [255; 4]));
+        }
     }
 
     #[test]

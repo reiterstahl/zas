@@ -1,13 +1,14 @@
 //! Estado del visor: qué foto se ve, cómo, y qué falta cargar. Vive en un solo hilo; los demás le
 //! mandan mensajes.
 
-use crate::elegir::{self, Eleccion};
-use crate::evento::{Borde, Boton, Evento, Medidas, Res, Tecla, Ventana};
+use crate::elegir::{self, DeColor, Eleccion};
+use crate::evento::{Borde, Boton, Detras, Evento, Medidas, Res, Tecla, Ventana};
 use crate::idioma::{no_se_pudo_abrir, nombre, porcentaje, textos};
 use crate::letras::Letras;
 use crate::memoria::Adelanto;
-use crate::menu::{Accion, Menu};
-use crate::pintar::{Area, Niveles};
+use crate::menu::{self, Accion, Menu, Sigue};
+use crate::pintar::{Area, Fondo, Niveles};
+use crate::preferencias::Aspecto;
 use crate::tiempos::Tiempos;
 use crate::{logo, preferencias};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -15,10 +16,19 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 use zas_nucleo::marca::TINTA;
-use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos};
+use zas_nucleo::{
+    Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos, reducir,
+};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 const PACIENCIA: Duration = Duration::from_millis(150);
+/// Con el efecto de apertura: apenas se avisa, ya no hay de dónde crecer.
+const PACIENCIA_CON_EFECTO: Duration = Duration::from_millis(400);
+/// Cuánto dura el efecto, y cada cuánto se dibuja donde la pantalla no marca el ritmo.
+const DURACION_EFECTO: Duration = Duration::from_millis(220);
+const CUADRO: Duration = Duration::from_millis(8);
+/// Alto inicial de la foto, en puntos: más o menos lo que mide una miniatura.
+const MINIATURA: f64 = 96.0;
 const DURACION_ROTULO: Duration = Duration::from_millis(1400);
 /// Cuánto se espera, al estirar la ventana, para pedir la foto a la medida nueva.
 const CALMA: Duration = Duration::from_millis(120);
@@ -42,6 +52,7 @@ enum Mensaje {
     Cuadro,
     LetrasListas,
     Eleccion(Eleccion),
+    Color(DeColor),
     SinNavegador,
 }
 
@@ -89,6 +100,25 @@ enum Completa {
     Pedida(Instant, u64),
     Lista(Niveles),
     Fallida,
+}
+
+/// El efecto opcional: la primera foto crece desde donde está el mouse.
+struct Apertura {
+    /// Wayland recién dice dónde está el mouse cuando la ventana, vacía, está a la vista.
+    a_la_vista: bool,
+    /// Cuándo salió y desde dónde.
+    sale: Option<(Instant, (f64, f64))>,
+    /// Muy achicada, la foto entera titilaría.
+    chica: Niveles,
+    proximo: Instant,
+}
+
+impl Apertura {
+    /// De 0 a 1, cada vez más despacio.
+    fn avance(&self) -> f64 {
+        let t = self.sale.map_or(0.0, |s| s.0.elapsed().div_duration_f64(DURACION_EFECTO));
+        1.0 - (1.0 - t.min(1.0)).powi(3)
+    }
 }
 
 /// Lo que se hace con el botón apretado, siempre en puntos del interior.
@@ -146,6 +176,10 @@ pub struct App {
     /// Cuántas veces se pidió una versión a escala real.
     pedidos: u64,
     vista: Vista,
+    aspecto: Aspecto,
+    /// La próxima foto que se estrene lo hace con el efecto.
+    con_efecto: bool,
+    apertura: Option<Apertura>,
     /// Texto y momento en que se va.
     rotulo: Option<(String, Instant)>,
     /// Cuándo pedir la foto a la medida nueva de la ventana.
@@ -173,7 +207,8 @@ pub struct App {
 /// Abre la ventana, con la foto o con la bienvenida, y la atiende hasta que se cierra.
 pub fn correr(ventana: Box<dyn Ventana>, foto: Option<PathBuf>, tiempos: Tiempos) -> Res<()> {
     let (buzon, llegan) = Buzon::nuevo()?;
-    let adelanto = foto.is_some().then(Arc::<Adelanto>::default);
+    let con_efecto = foto.is_some() && preferencias::efecto();
+    let adelanto = (foto.is_some() && !con_efecto).then(Arc::<Adelanto>::default);
     let avisa = buzon.clone();
     let avisar = move || avisa.mandar(Mensaje::FotoLista);
     let cargador = match adelanto.clone() {
@@ -206,6 +241,9 @@ pub fn correr(ventana: Box<dyn Ventana>, foto: Option<PathBuf>, tiempos: Tiempos
         aviso_puesto: None,
         pedidos: 0,
         vista: Vista::nueva(medidas.interior(), (1, 1)),
+        aspecto: preferencias::aspecto(),
+        con_efecto,
+        apertura: None,
         rotulo: None,
         recargar: None,
         bienvenida: None,
@@ -235,10 +273,12 @@ impl App {
             }
             None => self.pedir_letras(),
         }
-        self.ventana.crear(&titulo)?;
+        self.ventana.traslucir(self.se_trasluce())?;
+        let color = if self.en_bienvenida() { TINTA } else { self.aspecto.color };
+        self.ventana.crear(&titulo, color)?;
         self.tiempos.marcar("ventana");
         if let Some(a) = &self.adelanto {
-            let lienzo = self.ventana.lienzo()?.map(|l| l.con_barra(self.medidas.barra));
+            let lienzo = self.ventana.lienzo()?.map(|l| l.con(self.medidas.barra, self.fondo()));
             a.empezar(lienzo);
         }
         self.medidas = self.ventana.medidas();
@@ -279,9 +319,10 @@ impl App {
     fn esperar(&self) {
         let mut plazos = vec![self.ventana.plazo(), self.recargar];
         plazos.push(self.rotulo.as_ref().map(|r| r.1));
-        plazos.push(self.demora().map(|t| t + PACIENCIA).filter(|t| *t > Instant::now()));
+        plazos.push(self.demora().map(|t| t + self.paciencia()).filter(|t| *t > Instant::now()));
+        plazos.push(self.apertura.as_ref().filter(|_| self.ventana.lista()).map(|a| a.proximo));
         if self.bienvenida.is_some() && !self.sucia {
-            plazos.push(Some(Instant::now() + Duration::from_millis(8)));
+            plazos.push(Some(Instant::now() + CUADRO));
         }
         let ahora = Instant::now();
         let falta = plazos.into_iter().flatten().min().map(|t| t.saturating_duration_since(ahora));
@@ -304,6 +345,10 @@ impl App {
         self.esperando.or(completa)
     }
 
+    fn paciencia(&self) -> Duration {
+        if self.con_efecto && !self.preparado { PACIENCIA_CON_EFECTO } else { PACIENCIA }
+    }
+
     /// Lo que ya tocaba hacer.
     fn vencer(&mut self) {
         let ahora = Instant::now();
@@ -315,7 +360,7 @@ impl App {
             self.recargar = None;
             self.pedir();
         }
-        if self.demora().is_some_and(|t| ahora >= t + PACIENCIA) {
+        if self.demora().is_some_and(|t| ahora >= t + self.paciencia()) {
             if self.esperando.is_some() && !self.carpeta_leida && !self.preparado {
                 // Con esto ya se puede pasar a otra, si esta tarda demasiado.
                 self.preparar();
@@ -326,7 +371,8 @@ impl App {
                 self.sucia = true;
             }
         }
-        if self.bienvenida.is_some() && self.ventana.lista() {
+        let vuela = self.apertura.as_ref().is_some_and(|a| ahora >= a.proximo);
+        if (vuela || self.bienvenida.is_some()) && self.ventana.lista() {
             self.sucia = true;
         }
     }
@@ -352,6 +398,25 @@ impl App {
 
     fn interior(&self) -> (usize, usize) {
         self.medidas.interior()
+    }
+
+    /// Lo que se pide tener detrás de la foto, se pueda o no.
+    fn se_trasluce(&self) -> bool {
+        // Para el efecto alcanza con que sea un momento.
+        let un_momento = self.con_efecto || self.apertura.is_some();
+        self.aspecto.transparencia > 0 || (un_momento && self.ventana.cambia_facil())
+    }
+
+    fn fondo(&self) -> Fondo {
+        if self.en_bienvenida() {
+            return Fondo::nuevo(TINTA, 1.0);
+        }
+        let mut opacidad = 1.0;
+        if self.ventana.es_traslucida() {
+            let avance = self.apertura.as_ref().map_or(1.0, |a| a.avance());
+            opacidad = (1.0 - self.aspecto.transparencia as f64 / 100.0) * avance;
+        }
+        Fondo::nuevo(self.aspecto.color, opacidad)
     }
 
     // --- Carga ---------------------------------------------------------------------------------
@@ -390,7 +455,12 @@ impl App {
     /// Le dice al cargador qué fotos hacen falta, y cómo.
     fn encargar(&self) {
         if let Some(g) = &self.galeria {
-            self.cargador.pedir(g.cercanas(self.hacia), self.interior(), TINTA, self.giro);
+            self.cargador.pedir(
+                g.cercanas(self.hacia),
+                self.interior(),
+                self.aspecto.color,
+                self.giro,
+            );
         }
     }
 
@@ -478,6 +548,14 @@ impl App {
                     Eleccion::SinDialogo => self.rotular(textos().sin_dialogo.into()),
                 }
             }
+            Mensaje::Color(c) => {
+                self.eligiendo = false;
+                match c {
+                    DeColor::Elegido(color) => self.vestir(Aspecto { color, ..self.aspecto }),
+                    DeColor::Ninguno => {}
+                    DeColor::SinDialogo => self.rotular(textos().sin_colores.into()),
+                }
+            }
             Mensaje::SinNavegador => self.rotular(textos().sin_navegador.into()),
         }
     }
@@ -526,11 +604,12 @@ impl App {
         if self.animacion.as_ref().map(|a| &a.0) == ruta {
             return;
         }
+        let color = self.aspecto.color;
         self.cuadro = None;
         self.animacion = ruta.cloned().map(|ruta| {
             let b = self.buzon.clone();
             let avisar = move || b.mandar(Mensaje::Cuadro);
-            (ruta.clone(), Animacion::nueva(ruta, TINTA, preferencias::repetir(), avisar))
+            (ruta.clone(), Animacion::nueva(ruta, color, preferencias::repetir(), avisar))
         });
     }
 
@@ -674,12 +753,59 @@ impl App {
         }
     }
 
+    fn elegir_color(&mut self) {
+        if !std::mem::replace(&mut self.eligiendo, true) {
+            let (b, de, actual) = (self.buzon.clone(), self.ventana.nombre(), self.aspecto.color);
+            std::thread::spawn(move || b.mandar(Mensaje::Color(elegir::color(&de, actual))));
+        }
+    }
+
+    /// Cambia lo que hay alrededor de la foto, y lo recuerda.
+    fn vestir(&mut self, a: Aspecto) {
+        let antes = std::mem::replace(&mut self.aspecto, a);
+        preferencias::guardar_aspecto(a);
+        self.sucia = true;
+        if antes.color != a.color {
+            // También se ve a través de las fotos con transparencia: hay que volver a cargarlas.
+            if let Some(m) = &mut self.mostrada {
+                m.completa = Completa::No;
+            }
+            self.animacion = None;
+            self.pedir();
+            self.animar();
+            self.completar();
+        }
+    }
+
+    fn traslucir(&mut self, transparencia: u8) -> Res<()> {
+        self.vestir(Aspecto { transparencia, ..self.aspecto });
+        self.ventana.traslucir(self.se_trasluce())?;
+        if transparencia > 0 {
+            match self.ventana.detras() {
+                Detras::Si => {}
+                Detras::EnVentana => self.rotular(textos().solo_en_ventana.into()),
+                Detras::Nunca => self.rotular(textos().sin_traslucido.into()),
+            }
+        }
+        Ok(())
+    }
+
+    fn alternar_efecto(&mut self) {
+        let (si, t) = (!preferencias::efecto(), textos());
+        preferencias::guardar_efecto(si);
+        self.rotular(if si { t.efecto_si } else { t.efecto_no }.into());
+    }
+
     fn hacer(&mut self, a: Accion) -> Res<()> {
         match a {
             Accion::Alternar => self.alternar()?,
             Accion::Abrir => self.elegir(),
             Accion::Girar => self.girar(),
             Accion::Repetir => self.alternar_repeticion(),
+            Accion::Transparencia(t) => self.traslucir(t)?,
+            Accion::Color(color) => self.vestir(Aspecto { color, ..self.aspecto }),
+            Accion::OtroColor => self.elegir_color(),
+            Accion::Efecto => self.alternar_efecto(),
             Accion::Modo(i) => preferencias::guardar_al_abrir(preferencias::MODOS[i].0),
             Accion::Cerrar => self.cerrar = true,
             Accion::Version => {
@@ -698,6 +824,11 @@ impl App {
     // --- Lo que hace la persona ----------------------------------------------------------------
 
     fn atender(&mut self, e: Evento) -> Res<()> {
+        if !matches!(e, Evento::Mover(_) | Evento::Salir | Evento::Pintar | Evento::Soltar(_)) {
+            // Quien ya quiere hacer algo no tiene por qué esperar al efecto.
+            let salio = |a: &mut Apertura| a.sale.is_some() || e != Evento::Medidas;
+            self.sucia |= self.apertura.take_if(salio).is_some();
+        }
         match e {
             Evento::Cerrar => self.cerrar = true,
             Evento::Pintar => self.sucia |= self.preparado || self.en_bienvenida(),
@@ -735,19 +866,8 @@ impl App {
     fn tecla(&mut self, tecla: Tecla, ctrl: bool, repetida: bool) -> Res<()> {
         if let Some(m) = &mut self.menu {
             self.sucia = true;
-            match tecla {
-                Tecla::Arriba => m.tecla(false),
-                Tecla::Abajo => m.tecla(true),
-                Tecla::Entrar => {
-                    let accion = m.accion();
-                    self.menu = None;
-                    if let Some(a) = accion {
-                        self.hacer(a)?;
-                    }
-                }
-                _ => self.menu = None,
-            }
-            return Ok(());
+            let sigue = m.tecla(tecla);
+            return self.seguir(sigue);
         }
         match tecla {
             Tecla::Escape => self.cerrar = true,
@@ -764,10 +884,20 @@ impl App {
             Tecla::Letra('1') => self.escalar(1.0, None),
             Tecla::Letra('r') if !ctrl && !repetida => self.girar(),
             Tecla::Letra('f') if !ctrl && !repetida => self.alternar()?,
+            Tecla::Letra('e') if !ctrl && !repetida => self.alternar_efecto(),
             Tecla::F11 if !repetida => self.alternar()?,
             _ => {}
         }
         Ok(())
+    }
+
+    /// Lo que pidió el menú.
+    fn seguir(&mut self, s: Sigue) -> Res<()> {
+        self.sucia = true;
+        if s != Sigue::Abierto {
+            self.menu = None;
+        }
+        if let Sigue::Hacer(a) = s { self.hacer(a) } else { Ok(()) }
     }
 
     /// De un punto de la ventana a uno del lugar de la foto.
@@ -849,13 +979,10 @@ impl App {
 
     fn apretar(&mut self, b: Boton) -> Res<()> {
         let (en_ventana, p) = (self.mouse, self.adentro(self.mouse));
-        if let Some(m) = self.menu.take() {
-            self.sucia = true;
+        if let Some(m) = &mut self.menu {
             // Con cualquier botón: afuera, solo se cierra.
-            return match m.accion() {
-                Some(a) => self.hacer(a),
-                None => Ok(()),
-            };
+            let sigue = m.clic();
+            return self.seguir(sigue);
         }
         match b {
             Boton::Atras => self.mover(-1, false),
@@ -863,8 +990,14 @@ impl App {
             Boton::Derecho => {
                 self.pedir_letras();
                 let completa = self.ventana.es_completa();
-                let (p, hay_foto) = ((p.0, p.1.max(0.0)), !self.en_bienvenida());
-                self.menu = Some(Menu::nuevo(p, hay_foto, self.repite(), completa));
+                let estado = menu::Estado {
+                    hay_foto: !self.en_bienvenida(),
+                    repite: self.repite(),
+                    completa,
+                    aspecto: self.aspecto,
+                    efecto: preferencias::efecto(),
+                };
+                self.menu = Some(Menu::nuevo((p.0, p.1.max(0.0)), &estado));
                 self.sucia = true;
             }
             Boton::Izquierdo => {
@@ -951,6 +1084,9 @@ impl App {
     /// `false` si todavía no se podía.
     fn pintar(&mut self) -> Res<bool> {
         let estreno = !self.preparado && (self.mostrada.is_some() || self.en_bienvenida());
+        if self.volar(estreno)? {
+            return Ok(true);
+        }
         if estreno {
             self.tiempos.marcar("foto");
         }
@@ -963,16 +1099,16 @@ impl App {
         {
             hecho = Some((l, lista));
         }
-        let (mut l, lista) = match hecho.filter(|(l, _)| l.sirve(&self.medidas)) {
+        let (mut l, lista) = match hecho.filter(|(l, _)| l.sirve(&self.medidas, self.fondo())) {
             Some(h) => h,
             None => match self.ventana.lienzo()? {
-                Some(l) => (l.con_barra(self.medidas.barra), false),
+                Some(l) => (l.con(self.medidas.barra, self.fondo()), false),
                 None => return Ok(false),
             },
         };
         self.sucia = false;
         self.mirar();
-        self.aviso_puesto = self.demora().filter(|t| t.elapsed() >= PACIENCIA);
+        self.aviso_puesto = self.demora().filter(|t| t.elapsed() >= self.paciencia());
         if !lista {
             self.dibujar_foto(&mut l.interior());
         }
@@ -998,6 +1134,64 @@ impl App {
             self.preparar();
         }
         Ok(true)
+    }
+
+    /// Un cuadro del efecto de apertura. `false` si no hay, o si ya terminó.
+    fn volar(&mut self, estreno: bool) -> Res<bool> {
+        if std::mem::take(&mut self.con_efecto) && estreno {
+            let m = self.mostrada.as_ref().filter(|m| self.a_medida(m)).map(|m| &m.foto.mapa);
+            self.apertura = m.map(|m| Apertura {
+                a_la_vista: self.ventana.mouse_al_abrir().is_some(),
+                sale: None,
+                chica: Niveles::nuevos(reducir(m, m.ancho.div_ceil(2), m.alto.div_ceil(2))),
+                proximo: Instant::now(),
+            });
+        }
+        let empieza = self.apertura.as_ref().is_some_and(|a| a.sale.is_none());
+        if empieza || self.apertura.as_ref().is_some_and(|a| a.avance() < 1.0) {
+            let Some(l) = self.ventana.lienzo()? else { return Ok(true) };
+            let mut l = l.con(self.medidas.barra, self.fondo());
+            self.dibujar_vuelo(&mut l.interior());
+            if self.medidas.barra > 0 {
+                self.dibujar_barra(&mut l.cabecera());
+            }
+            self.ventana.presentar(l)?;
+            self.sucia = false;
+            if let Some(a) = &mut self.apertura {
+                a.proximo = Instant::now() + CUADRO;
+            }
+            return Ok(true);
+        }
+        self.apertura = None;
+        if self.ventana.cambia_facil() {
+            self.ventana.traslucir(self.se_trasluce())?;
+        }
+        Ok(false)
+    }
+
+    fn dibujar_vuelo(&mut self, a: &mut Area) {
+        let (Some(v), Some(m)) = (&mut self.apertura, &self.mostrada) else { return a.vaciar() };
+        if !std::mem::replace(&mut v.a_la_vista, true) {
+            return a.vaciar();
+        }
+        let (ancho, alto) = (a.ancho as f64, a.alto as f64);
+        let foto = &m.foto.mapa;
+        let (w, h) = (foto.ancho as f64, foto.alto as f64);
+        let mouse =
+            if self.mouse.0 >= 0.0 { Some(self.mouse) } else { self.ventana.mouse_al_abrir() };
+        let desde = mouse.map_or((ancho / 2.0, alto / 2.0), |(x, y)| {
+            (x.clamp(0.0, ancho), (y - self.medidas.barra as f64).clamp(0.0, alto))
+        });
+        let desde = v.sale.get_or_insert((Instant::now(), desde)).1;
+        let avance = v.avance();
+        let entre = |de: f64, a: f64| de + (a - de) * avance;
+        let escala = entre((MINIATURA * self.medidas.densidad / h).min(0.4), 1.0);
+        // Llega al mismo píxel donde se queda.
+        let fin = (((ancho - w) / 2.0).floor() + w / 2.0, ((alto - h) / 2.0).floor() + h / 2.0);
+        let (x, y) = (entre(desde.0, fin.0), entre(desde.1, fin.1));
+        let (w, h) = (w * escala, h * escala);
+        let mapa = if escala > 0.5 { foto } else { v.chica.para(w) };
+        a.foto(mapa, (x - w / 2.0, y - h / 2.0, w, h));
     }
 
     /// ¿Se ve entera, y ya tiene el tamaño justo?
@@ -1078,7 +1272,7 @@ impl App {
             }
             if sobre == Some(b) {
                 let color = if b == DeBarra::Cerrar { [0xc4, 0x2b, 0x1c] } else { [255; 3] };
-                let opacidad = if b == DeBarra::Cerrar { 1.0 } else { 0.12 };
+                let opacidad = if b == DeBarra::Cerrar { 1.0 } else { 0.06 };
                 a.caja((x as isize, 0, boton.ceil() as usize, a.alto), 0.0, color, opacidad);
             }
             let figura = match b {

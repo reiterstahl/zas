@@ -93,12 +93,31 @@ pub const LISTA_DE_ARCHIVOS: &str = "text/uri-list";
 /// De una lista de archivos alcanza con el comienzo: se abre el primero.
 pub const MAX_LISTA: usize = 64 * 1024;
 
+/// Si se puede ver lo que hay detrás de la ventana.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Detras {
+    Si,
+    /// A pantalla completa, el escritorio lo tapa.
+    EnVentana,
+    Nunca,
+}
+
 pub trait Ventana {
     /// Antes de crearla ya se sabe, o se supone, cómo va a ser: alcanza para pedir la foto.
     fn medidas(&self) -> Medidas;
     fn es_completa(&self) -> bool;
     fn esta_maximizada(&self) -> bool;
-    fn crear(&mut self, titulo: &str) -> Res<()>;
+    /// `color` es lo que se ve hasta el primer cuadro, donde la ventana aparece antes.
+    fn crear(&mut self, titulo: &str, color: [u8; 3]) -> Res<()>;
+    /// Pide que lo que se pinte pueda dejar ver lo de atrás. También antes de crearla.
+    fn traslucir(&mut self, si: bool) -> Res<()>;
+    /// ¿El próximo lienzo admite un fondo que no sea opaco?
+    fn es_traslucida(&self) -> bool;
+    fn detras(&self) -> Detras;
+    /// ¿Cuesta poco pasar de opaca a traslúcida, para hacerlo solo un momento?
+    fn cambia_facil(&self) -> bool;
+    /// Dónde está el mouse, en la ventana, si se sabe antes de que se mueva.
+    fn mouse_al_abrir(&self) -> Option<(f64, f64)>;
     /// Junta lo que haya llegado, sin esperar.
     fn eventos(&mut self, llegaron: &mut Vec<Evento>) -> Res<()>;
     /// Para esperar a que llegue algo más.

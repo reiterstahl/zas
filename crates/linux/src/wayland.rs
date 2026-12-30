@@ -1,11 +1,12 @@
 //! La ventana con Wayland, sin pasar por Xwayland.
 
 use crate::evento::{
-    Borde, Boton, Evento, LISTA_DE_ARCHIVOS, MAX_LISTA, Medidas, Res, Tecla, Ventana,
+    Borde, Boton, Detras, Evento, LISTA_DE_ARCHIVOS, MAX_LISTA, Medidas, Res, Tecla, Ventana,
 };
 use crate::memoria::Lienzo;
 use crate::teclado::Distribucion;
 use crate::{elegir, preferencias};
+use std::fs::File;
 use std::io::Read;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::FileExt;
@@ -177,6 +178,8 @@ struct Memoria {
     libre: Arc<AtomicBool>,
     /// `None` mientras se está pintando.
     lienzo: Option<Lienzo>,
+    /// Si no lo es, el escritorio ni mira la opacidad, y le cuesta menos.
+    traslucida: bool,
 }
 
 pub struct Wayland {
@@ -193,6 +196,10 @@ pub struct Wayland {
     contador: u32,
     /// El cursor, donde el escritorio no tiene los suyos para prestar.
     flecha: Option<(wl_surface::WlSurface, u32)>,
+    /// Lo pidieron, pero puede que ahora no se pueda.
+    traslucir: bool,
+    /// Cómo fue el último cuadro.
+    era_traslucida: bool,
     lista: Option<Lista>,
 }
 
@@ -254,6 +261,8 @@ impl Wayland {
             ultima: None,
             contador: 0,
             flecha: None,
+            traslucir: false,
+            era_traslucida: false,
             lista: None,
         })
     }
@@ -261,14 +270,21 @@ impl Wayland {
     fn memoria(&mut self, ancho: usize, alto: usize) -> Res<Memoria> {
         self.contador += 1;
         let l = Lienzo::nuevo(ancho, alto, self.contador)?;
-        let (w, h) = (ancho as i32, alto as i32);
+        let traslucida = self.es_traslucida();
+        // Mientras los cuadros midan lo mismo, KDE los copia sobre el primero, y si aquel era opaco se
+        // pierde la opacidad de los demás. Con una fila de más, que no se muestra, empieza de nuevo.
+        let filas = alto + usize::from(traslucida && self.recorte.is_some());
+        if filas > alto {
+            File::from(l.archivo.try_clone()?).set_len((ancho * filas * 4) as u64)?;
+        }
+        let (w, h) = (ancho as i32, filas as i32);
         let libre = Arc::new(AtomicBool::new(true));
         let compartida = self.e.memoria.as_ref().ok_or("sin memoria compartida")?;
         let pileta = compartida.create_pool(l.archivo.as_fd(), w * h * 4, &self.q, ());
-        let formato = wl_shm::Format::Xrgb8888;
+        let formato = if traslucida { wl_shm::Format::Argb8888 } else { wl_shm::Format::Xrgb8888 };
         let cuadro = pileta.create_buffer(0, w, h, w * 4, formato, &self.q, libre.clone());
         pileta.destroy();
-        Ok(Memoria { numero: self.contador, cuadro, libre, lienzo: Some(l) })
+        Ok(Memoria { numero: self.contador, cuadro, libre, lienzo: Some(l), traslucida })
     }
 
     /// Le pide la lista de archivos a quien los soltó.
@@ -365,7 +381,7 @@ impl Ventana for Wayland {
         self.e.maximizada
     }
 
-    fn crear(&mut self, titulo: &str) -> Res<()> {
+    fn crear(&mut self, titulo: &str, _: [u8; 3]) -> Res<()> {
         let ventanas = self.e.ventanas.as_ref().ok_or("sin ventanas")?;
         let marco = ventanas.get_xdg_surface(&self.superficie, &self.q, ());
         let v = marco.get_toplevel(&self.q, ());
@@ -384,6 +400,28 @@ impl Ventana for Wayland {
         self.ventana = Some(v);
         self.con.flush()?;
         Ok(())
+    }
+
+    fn traslucir(&mut self, si: bool) -> Res<()> {
+        self.traslucir = si;
+        Ok(())
+    }
+
+    /// A pantalla completa no: por norma, el escritorio pone negro detrás.
+    fn es_traslucida(&self) -> bool {
+        self.traslucir && !self.e.completa
+    }
+
+    fn detras(&self) -> Detras {
+        if self.e.completa { Detras::EnVentana } else { Detras::Si }
+    }
+
+    fn cambia_facil(&self) -> bool {
+        true
+    }
+
+    fn mouse_al_abrir(&self) -> Option<(f64, f64)> {
+        None
     }
 
     fn eventos(&mut self, llegaron: &mut Vec<Evento>) -> Res<()> {
@@ -434,8 +472,12 @@ impl Ventana for Wayland {
 
     fn lienzo(&mut self) -> Res<Option<Lienzo>> {
         let m = self.medidas();
-        let sirve =
-            |x: &Memoria| x.lienzo.as_ref().is_none_or(|l| (l.ancho, l.alto) == (m.ancho, m.alto));
+        let traslucida = self.es_traslucida();
+        // Sin lienzo, el suyo se descartó: nunca se pide otro con uno a medio pintar.
+        let sirve = |x: &Memoria| {
+            let mide = |l: &Lienzo| (l.ancho, l.alto) == (m.ancho, m.alto);
+            x.traslucida == traslucida && x.lienzo.as_ref().is_some_and(mide)
+        };
         self.memorias.retain(|x| {
             let queda = sirve(x) || !x.libre.load(Relaxed);
             if !queda {
@@ -443,7 +485,7 @@ impl Ventana for Wayland {
             }
             queda
         });
-        let libre = |x: &Memoria| x.lienzo.is_some() && x.libre.load(Relaxed) && sirve(x);
+        let libre = |x: &Memoria| x.libre.load(Relaxed) && sirve(x);
         // Con otra más se puede comparar con lo que se ve. Solo vale la pena si algo se está moviendo.
         let quieta = self.ultima.is_none_or(|u| u.1.elapsed() > SEGUIDO);
         let otra = |x: &Memoria| self.ultima.is_none_or(|u| u.0 != x.numero);
@@ -469,7 +511,9 @@ impl Ventana for Wayland {
     fn presentar(&mut self, l: Lienzo) -> Res<()> {
         let (w, h) = (l.ancho as i32, l.alto as i32);
         // Si se dice qué cambió, el escritorio no tiene que volver a dibujar todo.
-        let antes = self.ultima.and_then(|u| self.memorias.iter().find(|m| m.numero == u.0));
+        let de = |numero| self.memorias.iter().find(|m: &&Memoria| m.numero == numero);
+        let traslucida = de(l.numero).is_some_and(|m| m.traslucida);
+        let antes = self.ultima.and_then(|u| de(u.0)).filter(|m| m.traslucida == traslucida);
         let cambio = antes.and_then(|m| l.diferencia(m.lienzo.as_ref()?));
         let [x, y, cw, ch] = cambio.map_or([0, 0, w, h], |c| c.map(|v| v as i32));
         self.ultima = Some((l.numero, Instant::now()));
@@ -479,6 +523,11 @@ impl Ventana for Wayland {
         // La foto está en píxeles de la pantalla: con esto, la escala no la vuelve borrosa.
         if let Some(r) = &self.recorte {
             r.set_destination(self.e.medida.0.max(1), self.e.medida.1.max(1));
+            if std::mem::replace(&mut self.era_traslucida, traslucida) != traslucida {
+                let todo = [-1.0; 4];
+                let [x, y, w, h] = if traslucida { [0.0, 0.0, w as f64, h as f64] } else { todo };
+                r.set_source(x, y, w, h);
+            }
         }
         self.superficie.attach(Some(&m.cuadro), 0, 0);
         self.superficie.damage_buffer(x, y, cw.max(1), ch.max(1));

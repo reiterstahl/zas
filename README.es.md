@@ -19,9 +19,9 @@ Un visor de imágenes sencillo para Windows, Mac y Linux, con una sola obsesión
 
 Hermano de **[Pidi](https://github.com/reiterstahl/pidi)**, el lector de PDF, y **[Mausi](https://github.com/reiterstahl/mausi)**, que mantiene el cursor a la misma altura entre monitores.
 
-**[⬇ Descargar Zas 1.7.1 para Windows (.exe, 2,3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.7.1/Instalar-Zas-1.7.1.exe)**
+**[⬇ Descargar Zas 1.8.0 para Windows (.exe, 2,3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.8.0/Instalar-Zas-1.8.0.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/es/)** · [Para Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [Para Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.7.0-linux-beta) · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.7.1/Zas-portable-1.7.1.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/es/)** · [Para Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [Para Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.7.0-linux-beta) · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.8.0/Zas-portable-1.8.0.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
@@ -189,7 +189,7 @@ Corridas anteriores, en la PC de escritorio: Zas 1.3.0 con las [opciones de fáb
 
 ## Estado
 
-**Estable:** versión 1.7.1 para Windows. Para Mac y Linux hay betas. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues). Si es un problema de seguridad, [avisanos en privado](SECURITY.md#seguridad).
+**Estable:** versión 1.8.0 para Windows. Para Mac y Linux hay betas. Cada versión se prueba en un Windows real antes de publicarla. Si algo no anda como debería, contalo en [Issues](https://github.com/reiterstahl/zas/issues). Si es un problema de seguridad, [avisanos en privado](SECURITY.md#seguridad).
 
 El visor y el instalador siguen el idioma de Windows: español, o inglés para cualquier otro. También se elige desde el menú.
 
@@ -197,13 +197,13 @@ El visor y el instalador siguen el idioma de Windows: español, o inglés para c
 
 Necesita Windows 10 o posterior, de 64 bits.
 
-1. Descargá `Instalar-Zas-1.7.1.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
+1. Descargá `Instalar-Zas-1.8.0.exe` desde [Releases](https://github.com/reiterstahl/zas/releases) y ejecutalo. Se instala solo para tu usuario y no pide permisos de administrador.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
 También está en la [Microsoft Store](https://apps.microsoft.com/detail/9NP0B3XFZH30), como **Zas Image Viewer**: ahí se instala sin advertencias y se actualiza sola. Con el instalador, las fotos abren un poco más rápido: en una PC con Windows 11, con una foto de 24 MP en 4K, la de la Store tardó unos 20 ms más por apertura (66 ms contra 44).
 
-El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.7.1.zip`: descomprimila y soltá una foto sobre `zas.exe`.
+El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.8.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
 ### Mac (beta)
 
@@ -269,9 +269,12 @@ Clic derecho en cualquier parte de la foto. Los cambios se ven en el momento y q
 | Al abrir una foto | Como la última vez, siempre a pantalla completa, siempre en ventana | Como la última vez |
 | Repetir la animación | Sí, no. Aparece solo si la imagen se mueve | Los GIF, WebP y PNG se repiten; los SVG hacen lo que diga cada uno |
 | Efecto de apertura | Sí, no | No |
+| Preparar la primera foto | Sí, no. Solo en Windows, y no aparece en la versión de la Microsoft Store | No |
 | Idioma | El de Windows, español, inglés | El de Windows |
 
-De fábrica viene la combinación más rápida. La transparencia y el efecto de apertura suman unas centésimas de segundo.
+La transparencia y el efecto de apertura suman unas centésimas de segundo.
+
+**Preparar la primera foto.** Microsoft Defender revisa Zas entero antes de dejarlo arrancar, y lo vuelve a hacer al reiniciar la PC y cada vez que se actualiza. Esa espera la paga la próxima foto. Con esta opción, una tarea de Windows ejecuta Zas un instante al iniciar sesión y cuando Defender termina de arrancar o de actualizarse. No muestra nada ni queda en memoria. En una máquina virtual con Windows 11, la primera foto después de cada uno de tres reinicios tardó entre 73 y 75 ms, contra 182 a 268 sin preparar. Al apagar la opción se borra la tarea, y al desinstalar también. Si usás la versión portable, apagala antes de borrar la carpeta.
 
 ## Por qué es rápido
 
@@ -284,7 +287,7 @@ De fábrica viene la combinación más rápida. La transparencia y el efecto de 
 
 ## Cómo lo probamos
 
-De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el visor. Por esto pasó Zas, hasta la versión 1.7.1:
+De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el visor. Por esto pasó Zas, hasta la versión 1.8.0:
 
 | Prueba | Qué comprueba | Resultado |
 |---|---|---|
@@ -295,7 +298,7 @@ De nada sirve ser rápido si una foto se ve mal o un archivo dañado cierra el v
 | Windows real | Instala, abre, amplía, gira, mueve la ventana y desinstala, como lo haría una persona, en Windows Server. HEIC, AVIF, perfiles de color y animaciones, también en Windows 11 | Pasa |
 | Parpadeo | Mira la pantalla durante 48 aperturas, con cada fondo y efecto, y con una tarjeta gráfica lenta | Sin parpadeos |
 | Bibliotecas plantadas | Deja copias de 26 bibliotecas de Windows junto al programa, para ver si Zas carga alguna en vez de las del sistema | Ninguna |
-| Velocidad | La 1.7.1 contra la 1.5.2, en máquinas virtuales de GitHub, desde que se lanza hasta que la foto está en pantalla | Tarda más o menos lo mismo, con y sin el efecto de apertura |
+| Velocidad | La 1.8.0 contra la 1.7.1, en máquinas virtuales de GitHub, desde que se lanza hasta que la foto está en pantalla | Tarda más o menos lo mismo, con y sin el efecto de apertura |
 
 La prueba con archivos al azar se repite todas las semanas. Está todo en este repositorio: en [Compilar](#compilar) se explica cómo repetirla.
 

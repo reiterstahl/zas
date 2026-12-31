@@ -9,6 +9,7 @@ use zas_nucleo::marca::TINTA;
 
 const CLAVE: PCWSTR = w!("Software\\Zas");
 const EFECTO: PCWSTR = w!("EfectoApertura");
+const PREPARAR: PCWSTR = w!("PrepararPrimera");
 const MODO: PCWSTR = w!("ModoVentana");
 const AL_ABRIR: PCWSTR = w!("AlAbrir");
 const REPETIR: PCWSTR = w!("RepetirAnimacion");
@@ -60,6 +61,15 @@ pub fn efecto() -> bool {
 
 pub fn guardar_efecto(si: bool) -> bool {
     guardar(EFECTO, REG_DWORD, &(si as u32))
+}
+
+/// ¿Está puesta la tarea que prepara la primera foto?
+pub fn preparar() -> bool {
+    leer::<u32>(PREPARAR) == Some(1)
+}
+
+pub fn guardar_preparar(si: bool) -> bool {
+    guardar(PREPARAR, REG_DWORD, &(si as u32))
 }
 
 pub fn aspecto() -> Aspecto {

@@ -88,6 +88,30 @@ pub fn abrir_direccion(hwnd: HWND, direccion: &str) -> Result<()> {
     if resultado > 32 { Ok(()) } else { Err(Error::from_thread()) }
 }
 
+/// Un componente de Windows. Deja COM iniciado en este hilo para cualquier hilo, así que no va en el de la
+/// ventana: ahí los diálogos necesitan otra cosa.
+pub fn crear<T: Interface>(cual: &GUID) -> Result<T> {
+    type Iniciar = unsafe extern "system" fn(*const c_void, u32) -> HRESULT;
+    type Crear = unsafe extern "system" fn(
+        *const GUID,
+        *mut c_void,
+        u32,
+        *const GUID,
+        *mut *mut c_void,
+    ) -> HRESULT;
+    const EN_CUALQUIER_HILO: u32 = 0; // COINIT_MULTITHREADED
+    const EN_EL_PROCESO: u32 = 1; // CLSCTX_INPROC_SERVER
+    unsafe {
+        let iniciar: Iniciar = std::mem::transmute(funcion(w!("ole32.dll"), s!("CoInitializeEx"))?);
+        let crear: Crear = std::mem::transmute(funcion(w!("ole32.dll"), s!("CoCreateInstance"))?);
+        // Repetirlo en el mismo hilo no hace nada.
+        _ = iniciar(std::ptr::null(), EN_CUALQUIER_HILO);
+        let mut p = std::ptr::null_mut();
+        crear(cual, std::ptr::null_mut(), EN_EL_PROCESO, &T::IID, &mut p).ok()?;
+        Ok(T::from_raw(p))
+    }
+}
+
 pub fn dispositivo_d3d(tipo: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
     type F = unsafe extern "system" fn(
         *mut c_void,

@@ -7,6 +7,7 @@
 //! después y toma el control para el zoom. El efecto y el fondo traslúcido necesitan al compositor:
 //! empiezan con una gráfica provisional, por procesador. `--pintor` ignora las preferencias, para medir.
 //! `--efecto` fija la duración del efecto de apertura, o lo apaga con 0, sin mirar la preferencia.
+//! `--preparar`, solo, termina enseguida: ver `preparar.rs`.
 //! `--demora-gpu ms` simula una tarjeta gráfica lenta para arrancar; es para las pruebas.
 
 #[cfg(windows)]
@@ -30,6 +31,8 @@ mod menu;
 #[cfg(windows)]
 mod preferencias;
 #[cfg(windows)]
+mod preparar;
+#[cfg(windows)]
 mod sistema;
 #[cfg(windows)]
 mod tiempos;
@@ -38,6 +41,9 @@ mod ventana;
 
 #[cfg(windows)]
 fn main() {
+    if preparar::es_la_tarea() {
+        return;
+    }
     #[cfg(target_env = "gnu")]
     zas_nucleo::proteger_la_pila();
     zas_nucleo::usar_sistema(sistema::abrir);

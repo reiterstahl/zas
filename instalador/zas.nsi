@@ -183,6 +183,11 @@ Section "Zas" S_ZAS
   !insertmacro AVISAR_AL_EXPLORADOR
 SectionEnd
 
+; El antivirus revisa un programa nuevo antes de dejarlo arrancar. Que sea ahora, y no con la primera foto.
+Section "-Preparar"
+  Exec '"$INSTDIR\zas.exe" --preparar'
+SectionEnd
+
 Section /o "$(T_EFECTO)" S_EFECTO
   WriteRegDWORD HKCU "Software\Zas" "EfectoApertura" 1
 SectionEnd
@@ -225,6 +230,13 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro CERRAR_ZAS
+  ; La tarea que prepara la primera foto, si se encendió. El nombre lo arma preparar.rs.
+  ReadRegDWORD $0 HKCU "Software\Zas" "PrepararPrimera"
+  ${If} $0 == 1
+    ReadEnvStr $1 "USERNAME"
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /F /TN "Zas $1"'
+    Pop $0
+  ${EndIf}
   !insertmacro POR_EXTENSION OLVIDAR
   DeleteRegKey HKCU "${CLASES}\Applications\zas.exe"
   DeleteRegValue HKCU "Software\RegisteredApplications" "Zas"

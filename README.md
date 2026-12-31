@@ -201,7 +201,7 @@ Requires 64-bit Windows 10 or later.
 2. Choose whether you want the opening effect.
 3. On the last page, leave **Choose Zas as the default viewer** checked. Windows Settings opens so you can confirm it: Windows does not let any program do this on its own.
 
-It is also on the [Microsoft Store](https://apps.microsoft.com/detail/9NP0B3XFZH30), as **Zas Image Viewer**: it installs without warnings and updates itself. With the installer, photos open a little faster: in our tests, the Store version took 54 to 62 ms longer per opening.
+It is also on the [Microsoft Store](https://apps.microsoft.com/detail/9NP0B3XFZH30), as **Zas Image Viewer**: it installs without warnings and updates itself. With the installer, photos open a little faster: on a Windows 11 PC, with a 24 MP photo in 4K, the Store version took about 20 ms longer per opening (66 ms against 44).
 
 The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.7.1.zip`: unzip it and drop a photo on `zas.exe`.
 

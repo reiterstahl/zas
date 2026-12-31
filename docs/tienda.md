@@ -29,6 +29,8 @@ El paquete queda en el artefacto `paquete-para-la-tienda`, y las capturas, en `c
 
 El 30 de diciembre de 2026, en dos equipos de GitHub y con 30 aperturas de la foto de 24 MP por caso, el paquete tardó 54 y 62 ms más: una mediana de 140 y 141 ms, contra 86 y 80. Con Pidi había dado algo parecido, entre 25 y 64 ms. Es lo que suma Windows al abrir una app de un paquete.
 
+Esos equipos son máquinas virtuales, y ahí cuesta más. El 31 de diciembre, en una PC real con Windows 11 y pantallas 4K, 15 aperturas por turnos de cada una con la foto de 24 MP dieron 66 ms contra 44 en un monitor de 240 Hz, y 59 contra 40 en uno de 119 Hz. Se cuenta desde que se pide abrir hasta que Zas destapa la foto.
+
 ## Subirlo la primera vez
 
 1. En Partner Center, reservar el nombre.

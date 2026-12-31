@@ -5,7 +5,7 @@ use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
 use crate::preferencias::{self, Aspecto};
 use crate::tiempos::{anotar, marcar};
 use crate::ventana::{self, Buzon};
-use crate::{adelanto, apertura, dinamico, gdi};
+use crate::{adelanto, apertura, dinamico, gdi, preparar};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -823,6 +823,17 @@ impl App {
             (true, true) => textos().efecto_si.into(),
             (true, false) => textos().efecto_no.into(),
             (false, _) => textos().sin_guardar.into(),
+        });
+        self.pintar();
+    }
+
+    pub fn alternar_preparar(&mut self) {
+        let si = !preferencias::preparar();
+        let hecho = preparar::poner(si) && preferencias::guardar_preparar(si);
+        self.rotular(match (hecho, si) {
+            (true, true) => textos().prepara_si.into(),
+            (true, false) => textos().prepara_no.into(),
+            (false, _) => textos().sin_tarea.into(),
         });
         self.pintar();
     }

@@ -244,6 +244,22 @@ Exige ((Get-ItemProperty HKCU:\Software\Zas).Transparencia -eq 0) 'el menú camb
 Exige (Cerca (Punto $x $my) 0 0 0) 'y se ve en el momento'; Foto 12-sin-transparencia
 Cierra
 
+# --- Preparar la primera foto: octava opción del menú
+$tarea = "Zas $env:USERNAME"
+function Alterna-Preparar { $script:h = Abre; [void][W]::SetCursorPos(200, 200); [W]::mouse_event(8, 0, 0, 0, 0); [W]::mouse_event(16, 0, 0, 0, 0); Start-Sleep -Milliseconds 700
+  1..8 | ForEach-Object { Tecla 0x28 }; Foto "$($args[0])-menu"; Tecla 0x0D; Start-Sleep -Milliseconds 1200; Foto $args[0]; Cierra }
+Exige (-not (Get-ScheduledTask $tarea -ErrorAction SilentlyContinue)) 'de fábrica no hay ninguna tarea'
+Alterna-Preparar 13-prepara
+$t = Get-ScheduledTask $tarea -ErrorAction SilentlyContinue
+Exige ($t -and $t.Actions[0].Execute -eq $zas -and $t.Actions[0].Arguments -eq '--preparar' -and @($t.Triggers).Count -eq 2) 'el menú crea la tarea'
+Exige ($t.Principal.RunLevel -eq 'Limited') 'sin permisos de administrador'
+Start-ScheduledTask $tarea; Start-Sleep 3
+Exige ((Get-ScheduledTaskInfo $tarea).LastTaskResult -eq 0 -and -not (Get-Process zas -ErrorAction SilentlyContinue)) 'la tarea ejecuta Zas y no queda nada abierto'
+Alterna-Preparar 14-no-prepara
+Exige (-not (Get-ScheduledTask $tarea -ErrorAction SilentlyContinue)) 'el menú la quita'
+Alterna-Preparar 15-prepara-de-nuevo
+Exige ([bool](Get-ScheduledTask $tarea -ErrorAction SilentlyContinue)) 'y la vuelve a poner'
+
 # --- Asociación y desinstalación
 Toma-Frente; Exige ([W]::AbreComo('Zas.PNG', 'C:\fotos\foto 1.png')) 'Windows conoce el tipo Zas.PNG'; $h = Espera; Start-Sleep 1
 Exige ([W]::Titulo($h) -eq 'foto 1.png - Zas') "abre por asociación: $([W]::Titulo($h))"
@@ -251,6 +267,7 @@ Start-Process "$env:LOCALAPPDATA\Programs\Zas\Desinstalar.exe" '/S' -Wait; Start
 Exige (-not (Get-Process zas -ErrorAction SilentlyContinue)) 'el desinstalador cierra Zas'
 Exige (-not (Test-Path $zas)) 'desinstala con Zas abierto'
 Exige (-not (Test-Path HKCU:\Software\Zas)) 'no deja preferencias'
+Exige (-not (Get-ScheduledTask $tarea -ErrorAction SilentlyContinue)) 'no deja la tarea'
 
 } finally {
   # Si se cortó a la mitad, no queda nada puesto.

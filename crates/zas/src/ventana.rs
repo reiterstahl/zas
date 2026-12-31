@@ -715,6 +715,7 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         repite,
         completa: a_pantalla_completa(hwnd),
         efecto: preferencias::efecto(),
+        prepara: (!dinamico::vino_de_la_tienda()).then(preferencias::preparar),
         aspecto,
         al_abrir: preferencias::al_abrir(),
         idioma: preferencias::idioma(),
@@ -726,6 +727,7 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         Some(Accion::Girar) => _ = con_app(App::girar),
         Some(Accion::Repetir) => _ = con_app(App::alternar_repeticion),
         Some(Accion::AlternarEfecto) => _ = con_app(App::alternar_efecto),
+        Some(Accion::AlternarPreparar) => _ = con_app(App::alternar_preparar),
         Some(Accion::Transparencia(transparencia)) => {
             _ = cambiar(Aspecto { transparencia, ..aspecto });
         }

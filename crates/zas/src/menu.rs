@@ -14,6 +14,7 @@ pub enum Accion {
     Girar,
     Repetir,
     AlternarEfecto,
+    AlternarPreparar,
     Transparencia(u8),
     Color([u8; 3]),
     OtroColor,
@@ -30,6 +31,8 @@ pub struct Estado {
     /// Nada si la imagen no se mueve.
     pub repite: Option<bool>,
     pub efecto: bool,
+    /// Nada en la versión de la Store: a esa, Windows no la revisa cada vez.
+    pub prepara: Option<bool>,
     pub aspecto: Aspecto,
     pub al_abrir: AlAbrir,
     pub idioma: Idioma,
@@ -94,6 +97,9 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
         renglon(s, texto, e.al_abrir == m, Accion::AlAbrir(m))?;
     }
     renglon(menu, t.efecto, e.efecto, Accion::AlternarEfecto)?;
+    if let Some(si) = e.prepara {
+        renglon(menu, t.preparar, si, Accion::AlternarPreparar)?;
+    }
     let s = submenu(t.idioma)?;
     // Cada idioma con su propio nombre: así lo encuentra quien no entiende el actual.
     let idiomas = [

@@ -2,12 +2,11 @@
 //! tarjeta gráfica. Se cargan recién con la primera foto que los necesita.
 
 use crate::{dinamico, ventana};
-use std::ffi::c_void;
 use windows::Win32::Foundation::{
     WINCODEC_ERR_COMPONENTINITIALIZEFAILURE, WINCODEC_ERR_COMPONENTNOTFOUND,
 };
 use windows::Win32::Graphics::Imaging::*;
-use windows::core::{GUID, HRESULT, Interface, Result, s, w};
+use windows::core::HRESULT;
 use zas_nucleo::{DelSistema, Error, Formato, Mapa, Orientacion, Permiso, icc_de_heif, reservar};
 
 /// Está la extensión de HEIF, pero no el códec de video que usa por dentro.
@@ -49,7 +48,7 @@ impl From<windows::core::Error> for Fallo {
 fn decodificar(datos: &[u8], permiso: Permiso) -> std::result::Result<Mapa, Fallo> {
     // SAFETY: `datos` vive más que el flujo que lo lee, y `CopyPixels` recibe el largo del búfer.
     unsafe {
-        let fabrica = fabrica()?;
+        let fabrica: IWICImagingFactory = dinamico::crear(&CLSID_WICImagingFactory)?;
         let flujo = fabrica.CreateStream()?;
         flujo.InitializeFromMemory(datos)?;
         let lector = fabrica.CreateDecoderFromStream(
@@ -75,30 +74,5 @@ fn decodificar(datos: &[u8], permiso: Permiso) -> std::result::Result<Mapa, Fall
         let mut bgrx = vec![0u8; ancho * alto * 4];
         c.CopyPixels(std::ptr::null(), w * 4, &mut bgrx)?;
         Ok(Mapa { ancho, alto, bgrx })
-    }
-}
-
-unsafe fn fabrica() -> Result<IWICImagingFactory> {
-    type Iniciar = unsafe extern "system" fn(*const c_void, u32) -> HRESULT;
-    type Crear = unsafe extern "system" fn(
-        *const GUID,
-        *mut c_void,
-        u32,
-        *const GUID,
-        *mut *mut c_void,
-    ) -> HRESULT;
-    const EN_CUALQUIER_HILO: u32 = 0; // COINIT_MULTITHREADED
-    const EN_EL_PROCESO: u32 = 1; // CLSCTX_INPROC_SERVER
-    unsafe {
-        let iniciar: Iniciar =
-            std::mem::transmute(dinamico::funcion(w!("ole32.dll"), s!("CoInitializeEx"))?);
-        let crear: Crear =
-            std::mem::transmute(dinamico::funcion(w!("ole32.dll"), s!("CoCreateInstance"))?);
-        // Repetirlo en el mismo hilo no hace nada.
-        _ = iniciar(std::ptr::null(), EN_CUALQUIER_HILO);
-        let mut p = std::ptr::null_mut();
-        let que = &CLSID_WICImagingFactory;
-        crear(que, std::ptr::null_mut(), EN_EL_PROCESO, &IWICImagingFactory::IID, &mut p).ok()?;
-        Ok(IWICImagingFactory::from_raw(p))
     }
 }

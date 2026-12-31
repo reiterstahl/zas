@@ -19,9 +19,9 @@ A simple image viewer for Windows, Mac and Linux with one obsession: showing you
 
 Sibling of **[Pidi](https://github.com/reiterstahl/pidi)**, the PDF reader, and **[Mausi](https://github.com/reiterstahl/mausi)**, which keeps the cursor at the same height between monitors.
 
-**[⬇ Download Zas 1.5.2 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Instalar-Zas-1.5.2.exe)**
+**[⬇ Download Zas 1.7.1 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.7.1/Instalar-Zas-1.7.1.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.7.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.5.2/Zas-portable-1.5.2.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.7.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.7.1/Zas-portable-1.7.1.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -189,7 +189,7 @@ Earlier runs, on the desktop: Zas 1.3.0 with [default options](docs/resultados/2
 
 ## Status
 
-**Stable:** version 1.5.2 for Windows. Mac and Linux have betas. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues). If it is a security problem, please [report it in private](SECURITY.md).
+**Stable:** version 1.7.1 for Windows. Mac and Linux have betas. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues). If it is a security problem, please [report it in private](SECURITY.md).
 
 The viewer and the installer follow your Windows language: Spanish, or English for any other. You can also choose it from the menu.
 
@@ -197,13 +197,13 @@ The viewer and the installer follow your Windows language: Spanish, or English f
 
 Requires 64-bit Windows 10 or later.
 
-1. Download `Instalar-Zas-1.5.2.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
+1. Download `Instalar-Zas-1.7.1.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
 2. Choose whether you want the opening effect.
 3. On the last page, leave **Choose Zas as the default viewer** checked. Windows Settings opens so you can confirm it: Windows does not let any program do this on its own.
 
 It is also on the [Microsoft Store](https://apps.microsoft.com/detail/9NP0B3XFZH30), as **Zas Image Viewer**: it installs without warnings and updates itself. With the installer, photos open a little faster: in our tests, the Store version took 54 to 62 ms longer per opening.
 
-The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.5.2.zip`: unzip it and drop a photo on `zas.exe`.
+The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.7.1.zip`: unzip it and drop a photo on `zas.exe`.
 
 ### Mac (beta)
 
@@ -284,7 +284,7 @@ The defaults are the fastest combination. Transparency and the opening effect ad
 
 ## How we test it
 
-Being fast is worth nothing if a photo looks wrong or a damaged file closes the viewer. This is what Zas has gone through, up to version 1.5.2:
+Being fast is worth nothing if a photo looks wrong or a damaged file closes the viewer. This is what Zas has gone through, up to version 1.7.1:
 
 | Test | What it checks | Result |
 |---|---|---|
@@ -295,7 +295,7 @@ Being fast is worth nothing if a photo looks wrong or a damaged file closes the 
 | Real Windows | Installs, opens, zooms, rotates, moves the window and uninstalls, like a person would, on Windows Server. HEIC, AVIF, color profiles and animations, also on Windows 11 | Passes |
 | Flicker | Watches the screen during 48 openings, with every background and effect, and with a slow graphics card | No flicker |
 | Planted libraries | Leaves copies of 26 Windows libraries next to the program, to see whether Zas loads any instead of the system ones | None |
-| Speed | 1.5.2 against 1.5.1, on GitHub virtual machines, from launch to photo on screen | About the same, with and without the opening effect |
+| Speed | 1.7.1 against 1.5.2, on GitHub virtual machines, from launch to photo on screen | About the same, with and without the opening effect |
 
 The random-file test runs again every week. Everything is in this repository: see [Build](#build) to repeat it.
 

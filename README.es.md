@@ -201,6 +201,8 @@ Necesita Windows 10 o posterior, de 64 bits.
 2. Elegí si querés el efecto de apertura.
 3. En la última página, dejá marcado **Elegir Zas como visor predeterminado**. Se abre la Configuración de Windows para que lo confirmes: Windows no permite que ningún programa lo haga por su cuenta.
 
+También está en la [Microsoft Store](https://apps.microsoft.com/detail/9NP0B3XFZH30), como **Zas Image Viewer**: ahí se instala sin advertencias y se actualiza sola. Con el instalador, las fotos abren un poco más rápido: en nuestras pruebas, la versión de la Store tardó entre 54 y 62 ms más en cada apertura.
+
 El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.5.2.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
 ### Mac (beta)

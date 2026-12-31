@@ -209,14 +209,16 @@ mod pruebas {
 
     #[test]
     fn encuentra_el_perfil_de_heic_y_avif() {
-        let p3 = ColorProfile::new_display_p3().encode().unwrap();
         for d in [
             &include_bytes!("../../../tools/muestras/p3.heic")[..],
             include_bytes!("../../../tools/muestras/p3.avif"),
         ] {
             let icc = icc_de_heif(d).unwrap();
-            assert_eq!(icc.len(), p3.len());
-            assert!(Perfil::leer(&icc).is_some());
+            // Un perfil empieza con su largo.
+            assert_eq!(icc.first_chunk().map(|l| u32::from_be_bytes(*l)), Some(icc.len() as u32));
+            let mut m = Mapa { ancho: 1, alto: 1, bgrx: vec![100, 150, 200, 255] };
+            Perfil::leer(&icc).unwrap().aplicar(&mut m);
+            assert!(cerca([m.bgrx[2], m.bgrx[1], m.bgrx[0]], [209, 147, 91]), "{:?}", m.bgrx);
             for n in 0..d.len() {
                 _ = icc_de_heif(&d[..n]);
                 let mut roto = d.to_vec();

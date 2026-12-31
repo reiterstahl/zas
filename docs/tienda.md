@@ -65,4 +65,6 @@ Si al subir el paquete Partner Center no acepta «Zas» como nombre dentro de Wi
 
 ## Después
 
+Se publicó por primera vez el 31 de diciembre de 2026, con la 1.7.0: [Zas Image Viewer](https://apps.microsoft.com/detail/9NP0B3XFZH30).
+
 Cada versión nueva: subir el número en `Cargo.toml`, correr el trabajo y agregar el paquete a un envío nuevo. La Store no acepta dos veces el mismo número.

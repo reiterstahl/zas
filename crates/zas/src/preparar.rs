@@ -1,9 +1,10 @@
 //! Preparar la primera foto.
 //!
-//! El antivirus de Windows revisa `zas.exe` entero antes de dejarlo arrancar, y se olvida al apagar la PC y
-//! cada vez que se actualiza: la próxima foto espera cerca de 100 ms. Leer el archivo no alcanza para que lo
-//! revise; ejecutarlo, sí. Con esta opción, una tarea de Windows lo ejecuta en esos dos momentos. Zas
-//! termina enseguida: no muestra nada ni queda en memoria.
+//! El antivirus de Windows revisa `zas.exe` entero antes de dejarlo arrancar, y se olvida al apagar la PC,
+//! cuando él mismo termina de arrancar, cerca de un minuto después, y cada vez que se actualiza: la próxima
+//! foto espera cerca de 100 ms. Leer el archivo no alcanza para que lo revise; ejecutarlo, sí. Con esta
+//! opción, una tarea de Windows lo ejecuta en esos momentos. Zas termina enseguida: no muestra nada ni
+//! queda en memoria.
 
 use crate::dinamico;
 use windows::Win32::System::TaskScheduler::*;
@@ -70,12 +71,14 @@ fn escapar(t: &str) -> String {
     t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// El evento 2000 avisa que Defender se actualizó. Los diez segundos son para que termine.
+/// Defender avisa con el evento 2000 que se actualizó, y con el 5007, que terminó de arrancar. Lo que
+/// olvida, lo olvida uno o dos segundos después de avisar: por eso la espera.
 fn tarea(programa: &str, usuario: &str) -> String {
     let (programa, usuario) = (escapar(programa), escapar(usuario));
     let aviso = escapar(
         "<QueryList><Query><Select Path=\"Microsoft-Windows-Windows Defender/Operational\">\
-         *[System[EventID=2000]]</Select></Query></QueryList>",
+         *[System[EventID=2000]] or *[System[EventID=5007] and \
+         EventData[Data='Default\\ServiceStartStates = 0x0']]</Select></Query></QueryList>",
     );
     format!(
         "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\

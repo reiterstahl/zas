@@ -3,13 +3,13 @@
 Uso: python tools/subir-tienda.py comprobar
      python tools/subir-tienda.py borrador|enviar <paquete.msix>
 «comprobar» solo mira. «borrador» deja el envío listo en Partner Center, sin mandarlo. «enviar» además lo manda a certificar.
-La descripción, las características y las novedades salen de tienda/ficha; lo demás queda como estaba.
+La descripción, las características y las novedades salen de tienda/ficha; lo demás queda como estaba. Sirve igual para otra
+aplicación: solo lee tienda/identidad.json, donde «id» es el número en la tienda, y tienda/ficha.
 
 En GitHub se conecta sin clave: Microsoft confía en el entorno «tienda» de este repositorio. En otro lado, msstore ya tiene
 que estar conectada.
 """
 
-import importlib.util
 import json
 import os
 import re
@@ -19,12 +19,22 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-ID = "9NP0B3XFZH30"
+TIENDA = Path(__file__).parent.parent / "tienda"
+ID = json.loads((TIENDA / "identidad.json").read_text("utf-8"))["id"]
+IDIOMAS = {"en-us": "en", "es": "es"}
+# Con estos estados se puede empezar un envío. Con los demás, Microsoft está trabajando en uno.
+LIBRES = {"Published", "PendingCommit", "Canceled", "CommitFailed", "PreProcessingFailed", "CertificationFailed", "ReleaseFailed", "PublishFailed"}
 modo, paquetes = sys.argv[1], sys.argv[2:]
 assert (modo, len(paquetes)) in {("comprobar", 0), ("borrador", 1), ("enviar", 1)}, __doc__
-e = importlib.util.spec_from_file_location("ficha", Path(__file__).parent / "ficha-tienda.py")
-ficha = importlib.util.module_from_spec(e)
-e.loader.exec_module(ficha)
+
+
+def ficha(idioma):
+    """Las secciones van siempre en este orden: nombre, descripción corta, descripción, características, búsqueda, capturas y novedades."""
+    partes = re.split(r"^## .*\n", (TIENDA / f"ficha/{idioma}.md").read_text("utf-8"), flags=re.M)[1:]
+    assert len(partes) == 7, f"{idioma}.md: {len(partes)} secciones, y tienen que ser 7"
+    t = {"Description": partes[2].strip(), "Features": re.findall(r"^- (.*)$", partes[3], re.M), "ReleaseNotes": partes[6].strip()}
+    assert all(t.values()) and len(t["Description"]) <= 10000 and len(t["ReleaseNotes"]) <= 1500, f"{idioma}.md: falta un texto o es muy largo"
+    return t
 
 
 EN_GITHUB = "ACTIONS_ID_TOKEN_REQUEST_URL" in os.environ
@@ -85,16 +95,24 @@ actual = envio()
 resumen(actual)
 if modo == "comprobar":
     sys.exit()
+estado = leer(actual, "Status")
+if estado not in LIBRES:
+    sys.exit(f"Ya hay un envío en manos de Microsoft ({estado}): hay que esperar a que termine.")
+textos = {idioma: ficha(archivo) for idioma, archivo in IDIOMAS.items()}
+for idioma, t in textos.items():
+    if re.match(r"(Vac[ií]|Empty)", t["ReleaseNotes"]):
+        sys.exit(f"Las novedades en {idioma} siguen siendo la nota del primer envío: hay que escribirlas en tienda/ficha.")
+    if estado == "Published" and leer(actual, "Listings", idioma, "BaseListing", "ReleaseNotes") == t["ReleaseNotes"]:
+        sys.exit(f"Las novedades en {idioma} son las de la versión publicada: hay que escribir las nuevas en tienda/ficha.")
 
 msstore("publish", str(Path(paquetes[0]).resolve()), "--appId", ID, "--noCommit", "--replacePackages", "--uploadTimeout", "600")
 nuevo = envio()
 fichas = leer(nuevo, "Listings")
-assert set(ficha.IDIOMAS) <= {i.lower() for i in fichas}, f"la ficha está en {list(fichas)}"
-for idioma, archivo in ficha.IDIOMAS.items():
-    textos, base = ficha.leer(archivo), leer(fichas, idioma, "BaseListing")
-    for campo in "Description", "ReleaseNotes":
-        base[clave(base, campo)] = textos[campo]
-    base[clave(base, "Features")] = [t for c, t in textos.items() if c.startswith("Feature")]
+assert set(IDIOMAS) <= {i.lower() for i in fichas}, f"la ficha está en {list(fichas)}"
+for idioma, t in textos.items():
+    base = leer(fichas, idioma, "BaseListing")
+    for campo, texto in t.items():
+        base[clave(base, campo)] = texto
 with tempfile.TemporaryDirectory() as t:
     a = Path(t, "envio.json")
     a.write_text(json.dumps(nuevo, ensure_ascii=False), "utf-8")
@@ -105,8 +123,8 @@ print("\nComo quedó:")
 resumen(nuevo)
 nombres = [Path(leer(p, "FileName")).name for p in leer(nuevo, "ApplicationPackages") if leer(p, "FileStatus") != "PendingDelete"]
 assert nombres == [Path(paquetes[0]).name], f"el envío tiene que llevar solo el paquete nuevo, y lleva {nombres}"
-for idioma, archivo in ficha.IDIOMAS.items():
-    assert leer(nuevo, "Listings", idioma, "BaseListing", "ReleaseNotes") == ficha.leer(archivo)["ReleaseNotes"], f"novedades en {idioma}"
+for idioma, t in textos.items():
+    assert leer(nuevo, "Listings", idioma, "BaseListing", "ReleaseNotes") == t["ReleaseNotes"], f"novedades en {idioma}"
 if modo == "enviar":
     msstore("submission", "publish", ID)
     print("Mandado a certificar.")

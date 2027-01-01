@@ -14,11 +14,13 @@ on:
 permissions:
   actions: read
   contents: read
+  # Con esto GitHub firma quién es este trabajo, y Microsoft no necesita una clave.
+  id-token: write
 concurrency:
   group: subir-tienda
 jobs:
   subir:
-    # El entorno guarda las credenciales y solo las entrega a main.
+    # Microsoft confía en este entorno, y solo main puede usarlo.
     environment: tienda
     runs-on: windows-latest
     timeout-minutes: 30
@@ -48,21 +50,14 @@ jobs:
       - uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
         with:
           version: v0.4.5
-      - name: Conectarse con Partner Center
-        shell: pwsh
-        env:
-          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
-          VENDEDOR: ${{ secrets.SELLER_ID }}
-          CLIENTE: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
-          CLAVE: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
-        run: |
-          foreach ($v in 'TENANT', 'VENDEDOR', 'CLIENTE', 'CLAVE') { if (-not (Get-Item "env:$v" -ErrorAction Ignore).Value) { "Falta el secreto de $v"; exit 1 } }
-          msstore reconfigure --tenantId $env:TENANT --sellerId $env:VENDEDOR --clientId $env:CLIENTE --clientSecret $env:CLAVE
       - name: Comprobar, o subir el paquete
         shell: pwsh
         env:
           PYTHONUTF8: 1
           MODO: ${{ inputs.modo }}
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          VENDEDOR: ${{ secrets.SELLER_ID }}
+          CLIENTE: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
         run: |
           if ($env:MODO -eq 'comprobar') { python tools/subir-tienda.py comprobar } else {
             $p = @(Get-ChildItem paquete -Filter *.msix); if ($p.Count -ne 1) { "Hay $($p.Count) paquetes"; exit 1 }

@@ -1,17 +1,22 @@
-"""Sube un paquete ya probado a la Microsoft Store con msstore, la herramienta de Microsoft, que ya tiene que estar conectada.
+"""Sube un paquete ya probado a la Microsoft Store con msstore, la herramienta de Microsoft.
 
 Uso: python tools/subir-tienda.py comprobar
      python tools/subir-tienda.py borrador|enviar <paquete.msix>
 «comprobar» solo mira. «borrador» deja el envío listo en Partner Center, sin mandarlo. «enviar» además lo manda a certificar.
 La descripción, las características y las novedades salen de tienda/ficha; lo demás queda como estaba.
+
+En GitHub se conecta sin clave: Microsoft confía en el entorno «tienda» de este repositorio. En otro lado, msstore ya tiene
+que estar conectada.
 """
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from pathlib import Path
 
 ID = "9NP0B3XFZH30"
@@ -22,7 +27,22 @@ ficha = importlib.util.module_from_spec(e)
 e.loader.exec_module(ficha)
 
 
+EN_GITHUB = "ACTIONS_ID_TOKEN_REQUEST_URL" in os.environ
+
+
+def pase():
+    """El que GitHub firma para este trabajo. Dura unos minutos, así que se pide uno para cada orden."""
+    r = urllib.request.Request(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=api://AzureADTokenExchange",
+                               headers={"Authorization": "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+    with urllib.request.urlopen(r, timeout=30) as f:
+        p = json.load(f)["value"]
+    print(f"::add-mask::{p}", flush=True)
+    return p
+
+
 def msstore(*orden, mostrar=True):
+    if EN_GITHUB:
+        os.environ["MSSTORE_CLIENT_ASSERTION"] = pase()
     r = subprocess.run(["msstore", *orden], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
     # El registro es público, y la dirección para subir archivos lleva una clave adentro.
     limpio = re.sub(r"https?://\S*(?:sig=|blob\.core)\S*", "(dirección oculta)", r.stdout)
@@ -57,6 +77,10 @@ def resumen(d):
         print(f"  novedades en {idioma}: {leer(f, 'BaseListing', 'ReleaseNotes') or 'ninguna'}")
 
 
+if EN_GITHUB:
+    msstore("reconfigure", "--tenantId", os.environ["TENANT"], "--sellerId", os.environ["VENDEDOR"],
+            "--clientId", os.environ["CLIENTE"], "--clientAssertion", mostrar=False)
+    print("Conectado, sin clave.")
 actual = envio()
 resumen(actual)
 if modo == "comprobar":

@@ -3,6 +3,7 @@
 mod animacion;
 mod cargador;
 mod color;
+mod copia;
 mod escalar;
 mod foto;
 #[cfg(fuzzing)]
@@ -20,6 +21,7 @@ mod vista;
 pub use animacion::{Animacion, Cambio, Cuadro};
 pub use cargador::{Cargador, Resultado};
 pub use color::icc_de_heif;
+pub use copia::Copia;
 pub use escalar::{estirar, reducir};
 pub use foto::{DelSistema, Error, Etapas, Formato, Foto, abrir, nucleos, usar_sistema};
 pub use foto::{Dibujo, escribir, preparar_letras, trazar};

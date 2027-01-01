@@ -61,7 +61,7 @@ pub(super) fn es(datos: &[u8]) -> bool {
 pub(super) fn abrir(
     datos: &[u8],
     destino: (usize, usize),
-    fondo: [u8; 3],
+    fondo: Option<[u8; 3]>,
     hilos: usize,
     permiso: Permiso,
 ) -> Result<(Mapa, (usize, usize), bool), Error> {
@@ -164,10 +164,14 @@ fn arbol(texto: &str) -> Result<Tree, Error> {
 fn primero(
     texto: &str,
     destino: (usize, usize),
-    fondo: [u8; 3],
+    fondo: Option<[u8; 3]>,
     hilos: usize,
     cancelar: &AtomicBool,
 ) -> Result<(Mapa, (usize, usize), bool), Error> {
+    let Some(fondo) = fondo else {
+        let (mapa, original) = pintar(&arbol(texto)?, destino, hilos, cancelar, Papel::Ninguno)?;
+        return Ok((mapa, original, false));
+    };
     if let Some(a) = Animado::leer(texto, fondo, cancelar)
         && let Ok((mapa, original)) = a.pintar(0.0, destino, hilos, cancelar)
     {
@@ -264,6 +268,8 @@ impl Animado {
 
 /// Sobre qué se apoya un dibujo.
 enum Papel<'a> {
+    /// Queda transparente.
+    Ninguno,
     Dado([u8; 3]),
     /// Se elige según lo que tenga dibujado.
     Segun(&'a mut dyn FnMut(Tinta) -> [u8; 3]),
@@ -346,6 +352,10 @@ fn pintar_zona(
         return Err(Error::Cancelada);
     }
     let fondo = match papel {
+        Papel::Ninguno => {
+            por_partes(&mut mapa, filas, hilos, |_, pixeles| soltar(pixeles));
+            return Ok((Some(Cuadro { mapa, lugar }), original));
+        }
         Papel::Dado(p) => p,
         Papel::Segun(elegir) => elegir(tinta.into_inner().unwrap()),
     };
@@ -418,6 +428,15 @@ impl Tinta {
         } else {
             [32; 3]
         }
+    }
+}
+
+/// De RGBA ya multiplicado por la opacidad a BGRA sin multiplicar.
+fn soltar(pixeles: &mut [u8]) {
+    for p in pixeles.as_chunks_mut::<4>().0 {
+        let a = p[3] as u32;
+        let sin = |c: u8| (c as u32 * 255 + a / 2).checked_div(a).map_or(0, |c| c.min(255) as u8);
+        *p = [sin(p[2]), sin(p[1]), sin(p[0]), p[3]];
     }
 }
 
@@ -894,7 +913,7 @@ mod pruebas {
             n.set(n.get() + 1);
             n.get() < 3
         };
-        let r = abrir(con(&formas).as_bytes(), (1920, 1080), NEGRO, 2, &permiso);
+        let r = abrir(con(&formas).as_bytes(), (1920, 1080), Some(NEGRO), 2, &permiso);
         assert_eq!(r.err(), Some(Error::Cancelada));
     }
 }

@@ -11,6 +11,7 @@ use zas_nucleo::marca::TINTA;
 pub enum Accion {
     AlternarVentana,
     AbrirOtra,
+    Copiar,
     Girar,
     Repetir,
     AlternarEfecto,
@@ -76,6 +77,7 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     renglon(menu, modo, false, Accion::AlternarVentana)?;
     renglon(menu, t.abrir_otra, false, Accion::AbrirOtra)?;
     if e.hay_foto {
+        renglon(menu, t.copiar, false, Accion::Copiar)?;
         renglon(menu, t.girar, false, Accion::Girar)?;
     }
     if let Some(si) = e.repite {

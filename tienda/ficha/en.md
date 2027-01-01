@@ -24,6 +24,7 @@ Viewing photos
 • Full screen or in a window, which you can drag from anywhere on the photo.
 • Phone photos show the right way up, with their true colors.
 • Animated GIF, WebP, PNG and SVG files play.
+• Ctrl+C copies the whole image, to paste it into another program.
 
 Your way, with a right-click
 • The background color, and how much of the desktop shows through.
@@ -60,4 +61,5 @@ image viewer, photo viewer, picture viewer, heic viewer, webp viewer, svg viewer
 
 ## What's new in this version
 
-Empty in the first submission: Microsoft asks for it that way.
+• Copy the image with Ctrl+C or from the right-click menu, and paste it into another program. You get the whole image, at full size and rotated the way you see it.
+• More faithful colors in some photos.

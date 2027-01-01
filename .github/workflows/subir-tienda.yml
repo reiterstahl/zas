@@ -1,0 +1,70 @@
+# Sube a la Microsoft Store un paquete que ya pasó el trabajo Tienda. Se lanza a mano. Ver docs/tienda.md.
+name: Subir a la tienda
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: comprobar solo mira; borrador no lo manda; enviar lo manda a certificar
+        type: choice
+        options: [comprobar, borrador, enviar]
+        default: comprobar
+      corrida:
+        description: Número de la corrida de Tienda que armó el paquete (no hace falta para comprobar)
+        type: string
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: subir-tienda
+jobs:
+  subir:
+    # El entorno guarda las credenciales y solo las entrega a main.
+    environment: tienda
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: La corrida tiene que ser de Tienda, haber pasado y estar en main
+        if: inputs.modo != 'comprobar'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CORRIDA: ${{ inputs.corrida }}
+        run: |
+          [[ $CORRIDA =~ ^[0-9]+$ ]] || { echo "Falta el número de la corrida"; exit 1; }
+          read -r ruta fin commit < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CORRIDA" --jq '[.path, .conclusion, .head_sha] | join(" ")')
+          echo "$ruta · $fin · $commit"
+          [[ $ruta == .github/workflows/tienda.yml* && $fin == success ]] && git merge-base --is-ancestor "$commit" HEAD
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.modo != 'comprobar'
+        with:
+          name: paquete-para-la-tienda
+          path: paquete
+          run-id: ${{ inputs.corrida }}
+          github-token: ${{ github.token }}
+      - uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: v0.4.5
+      - name: Conectarse con Partner Center
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          VENDEDOR: ${{ secrets.SELLER_ID }}
+          CLIENTE: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          CLAVE: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+        run: |
+          foreach ($v in 'TENANT', 'VENDEDOR', 'CLIENTE', 'CLAVE') { if (-not (Get-Item "env:$v" -ErrorAction Ignore).Value) { "Falta el secreto de $v"; exit 1 } }
+          msstore reconfigure --tenantId $env:TENANT --sellerId $env:VENDEDOR --clientId $env:CLIENTE --clientSecret $env:CLAVE
+      - name: Comprobar, o subir el paquete
+        shell: pwsh
+        env:
+          PYTHONUTF8: 1
+          MODO: ${{ inputs.modo }}
+        run: |
+          if ($env:MODO -eq 'comprobar') { python tools/subir-tienda.py comprobar } else {
+            $p = @(Get-ChildItem paquete -Filter *.msix); if ($p.Count -ne 1) { "Hay $($p.Count) paquetes"; exit 1 }
+            Get-FileHash $p[0].FullName | Format-List; python tools/subir-tienda.py $env:MODO $p[0].FullName }
+          exit $LASTEXITCODE

@@ -1,5 +1,5 @@
 # El paquete para la Microsoft Store. Lo arma con los mismos archivos que se entregan, lo usa instalado y le pasa la
-# revisión previa de Microsoft. Subirlo a Partner Center es siempre a mano. Ver docs/tienda.md.
+# revisión previa de Microsoft. Lo sube subir-tienda.yml. Ver docs/tienda.md.
 name: Tienda
 on:
   workflow_dispatch:

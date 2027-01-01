@@ -69,4 +69,20 @@ Si al subir el paquete Partner Center no acepta «Zas» como nombre dentro de Wi
 
 Se publicó por primera vez el 31 de diciembre de 2026, con la 1.7.0: [Zas Image Viewer](https://apps.microsoft.com/detail/9NP0B3XFZH30).
 
-Cada versión nueva: subir el número en `Cargo.toml`, correr el trabajo y agregar el paquete a un envío nuevo. La Store no acepta dos veces el mismo número.
+Cada versión nueva:
+
+1. Subir el número en `Cargo.toml`. La Store no acepta dos veces el mismo.
+2. Escribir las novedades en [es.md](../tienda/ficha/es.md) y [en.md](../tienda/ficha/en.md).
+3. Correr **Tienda** y, cuando pase todo, [Subir a la tienda](../.github/workflows/subir-tienda.yml) con el número de esa corrida.
+
+**Subir a la tienda** se lanza a mano, solo desde `main`, y tiene tres modos:
+
+| Modo | Qué hace |
+|---|---|
+| `comprobar` | Muestra el envío actual. No cambia nada |
+| `borrador` | Deja en Partner Center el envío con el paquete y los textos nuevos, sin mandarlo |
+| `enviar` | Hace lo mismo y lo manda a certificar. Cuando Microsoft lo aprueba, se publica |
+
+Usa la [herramienta de Microsoft](https://learn.microsoft.com/en-us/windows/apps/publish/msstore-dev-cli/github-actions), que copia el envío anterior: precio, edades y capturas quedan igual. Si ya había un borrador, lo reemplaza. Un borrador que creó la herramienta no conviene tocarlo en Partner Center, porque después ella no puede mandarlo.
+
+Las credenciales están en el entorno `tienda` del repositorio: `AZURE_AD_TENANT_ID`, `AZURE_AD_APPLICATION_CLIENT_ID`, `AZURE_AD_APPLICATION_SECRET` y `SELLER_ID`. La clave vence: se hace otra en Partner Center, en **User management › Microsoft Entra applications**, y se reemplaza `AZURE_AD_APPLICATION_SECRET`.

@@ -24,6 +24,7 @@ Ver fotos
 • A pantalla completa o en una ventana, que se mueve desde cualquier parte de la foto.
 • Las fotos del celular salen derechas, y con sus colores.
 • Los GIF, WebP, PNG y SVG animados se mueven.
+• Ctrl+C copia la imagen entera, para pegarla en otro programa.
 
 A tu gusto, con clic derecho
 • El color del fondo, y cuánto se deja ver el escritorio.
@@ -60,4 +61,5 @@ visor de imágenes, visor de fotos, abrir fotos, ver heic, ver webp, ver svg, ga
 
 ## Novedades de esta versión
 
-Vacías en el primer envío: Microsoft lo pide así.
+• Copiá la imagen con Ctrl+C o desde el menú del clic derecho, y pegala en otro programa. Va entera, a tamaño real y girada como la ves.
+• Colores más fieles en algunas fotos.

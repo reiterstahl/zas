@@ -39,13 +39,16 @@ fn main() {
 mod mac {
     use crate::origen;
     use crate::pantalla::Pantalla;
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG};
     use objc2_core_foundation::*;
     use objc2_core_graphics::*;
     use std::path::PathBuf;
     use std::process::Command;
     use std::time::{Duration, Instant};
+    use zas_nucleo::Copia;
 
     const F: u16 = 3;
+    const C: u16 = 8;
     const R: u16 = 15;
     const UNO: u16 = 18;
     const CERO: u16 = 29;
@@ -150,8 +153,17 @@ mod mac {
             self.tecla(DERECHA);
             self.ver("derecha: la de 12", de_4_3)?;
 
+            self.copiar("la foto entera, con ⌘C", "zas-12mp.jpg", 0, |p| p.con_comando(C));
             self.tecla(UNO);
             self.ver("1: a escala real, todo magenta", 1.0)?;
+            self.copiar("ampliada, desde el menú", "zas-12mp.jpg", 0, |p| {
+                p.menu(centro);
+                for _ in 0..3 {
+                    p.tecla(ABAJO);
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                p.tecla(RETORNO);
+            });
             self.tecla(CERO);
             self.ver("0: ajustada", de_4_3)?;
             self.tecla(MAS);
@@ -186,8 +198,14 @@ mod mac {
             self.clic((ancho * 0.04, centro.1));
             let vertical_en_ventana =
                 self.ver_menos("clic fuera de la foto: en ventana", vertical * 0.9)?;
-            self.tecla(ESC);
+            self.tecla(R);
+            self.ver_menos("R: acostada, en ventana", de_4_3 * 0.8)?;
+            self.copiar("girada, y se cierra enseguida", "zas-12mp-vertical.jpg", 1, |p| {
+                p.con_comando(C);
+                p.tecla(ESC);
+            });
             self.cerrada("Esc: se cierra")?;
+            self.copiar("se puede pegar con Zas cerrado", "", 1, |_| {});
 
             self.abrir("zas-24mp.jpg")?;
             let apaisada = self.ver_menos("la próxima abre en ventana", de_3_2 * 0.8)?;
@@ -219,6 +237,37 @@ mod mac {
             }
             self.soltar(centro, de_4_3 * 0.8, de_3_2 * 0.8)?;
             self.version(centro)
+        }
+
+        /// Copia haciendo `como`, y mira que en el portapapeles quede la foto, píxel por píxel. Sin foto,
+        /// que siga lo de antes y que otros programas lo puedan leer.
+        fn copiar(&mut self, que: &str, foto: &str, giro: u8, como: impl FnOnce(&Self)) {
+            let p = NSPasteboard::generalPasteboard();
+            if foto.is_empty() {
+                let o = Command::new("osascript").args(["-e", "clipboard info"]).output();
+                let hay = o.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+                let hay = hay.unwrap_or_default();
+                let sirve = hay.contains("PNGf") && hay.contains("TIFF");
+                return self.anotar(&format!("copiar: {que}"), sirve, &hay);
+            }
+            p.clearContents();
+            let inicio = Instant::now();
+            como(self);
+            let png = loop {
+                let png = p.dataForType(unsafe { NSPasteboardTypePNG }).map(|d| d.to_vec());
+                if png.is_some() || inicio.elapsed() > Duration::from_secs(8) {
+                    break png.unwrap_or_default();
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            let tardo = inicio.elapsed().as_millis();
+            let debe = Copia::del_archivo(&self.fotos.join(foto), giro).ok().and_then(|c| c.png());
+            let igual = Some(&png) == debe.as_ref();
+            self.anotar(
+                &format!("copiar: {que}"),
+                igual,
+                &format!("{} bytes a los {tardo} ms", png.len()),
+            );
         }
 
         fn bienvenida(&mut self, centro: (f64, f64), vez: u32) -> Result<(), String> {
@@ -284,7 +333,7 @@ mod mac {
             for (que, sigue) in [("se repite", true), ("deja de repetirse", false)] {
                 self.menu(centro);
                 self.capturar(&format!("menú de una animación: {que}"));
-                for _ in 0..4 {
+                for _ in 0..5 {
                     self.tecla(ABAJO);
                     std::thread::sleep(Duration::from_millis(100));
                 }
@@ -486,6 +535,14 @@ mod mac {
         fn tecla(&self, codigo: u16) {
             for abajo in [true, false] {
                 mandar(CGEvent::new_keyboard_event(None, codigo, abajo));
+            }
+        }
+
+        fn con_comando(&self, codigo: u16) {
+            for abajo in [true, false] {
+                let e = CGEvent::new_keyboard_event(None, codigo, abajo);
+                CGEvent::set_flags(e.as_deref(), CGEventFlags::MaskCommand);
+                mandar(e);
             }
         }
 

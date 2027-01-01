@@ -162,6 +162,7 @@ mod mac {
                     p.tecla(ABAJO);
                     std::thread::sleep(Duration::from_millis(100));
                 }
+                p.capturar("menú: copiar la imagen");
                 p.tecla(RETORNO);
             });
             self.tecla(CERO);
@@ -241,7 +242,7 @@ mod mac {
 
         /// Copia haciendo `como`, y mira que en el portapapeles quede la foto, píxel por píxel. Sin foto,
         /// que siga lo de antes y que otros programas lo puedan leer.
-        fn copiar(&mut self, que: &str, foto: &str, giro: u8, como: impl FnOnce(&Self)) {
+        fn copiar(&mut self, que: &str, foto: &str, giro: u8, como: impl FnOnce(&mut Self)) {
             let p = NSPasteboard::generalPasteboard();
             if foto.is_empty() {
                 let o = Command::new("osascript").args(["-e", "clipboard info"]).output();
@@ -539,9 +540,19 @@ mod mac {
         }
 
         fn con_comando(&self, codigo: u16) {
-            for abajo in [true, false] {
-                let e = CGEvent::new_keyboard_event(None, codigo, abajo);
-                CGEvent::set_flags(e.as_deref(), CGEventFlags::MaskCommand);
+            const COMANDO: u16 = 55;
+            for (cual, abajo) in
+                [(COMANDO, true), (codigo, true), (codigo, false), (COMANDO, false)]
+            {
+                let e = CGEvent::new_keyboard_event(None, cual, abajo);
+                // Al soltar ⌘ hay que decir que ya no está: si no, macOS la sigue dando por apretada, y con ⌘
+                // las flechas saltan de a una sección en los menús.
+                let con = if cual == COMANDO && !abajo {
+                    CGEventFlags::empty()
+                } else {
+                    CGEventFlags::MaskCommand
+                };
+                CGEvent::set_flags(e.as_deref(), con);
                 mandar(e);
             }
         }

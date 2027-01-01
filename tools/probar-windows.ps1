@@ -240,8 +240,10 @@ $oculta = $null; while ((Get-Process zas -ErrorAction SilentlyContinue) -and $re
 $cerro = $reloj.ElapsedMilliseconds
 $q = Pegado 0.25 0.5 0.75 0.5; Exige ($q -eq '6000x4000 255,255,255 127,227,127') "copiar y cerrar en el acto: $q; oculta a los $oculta ms, terminó a los $cerro"
 $m = [Windows.Forms.Clipboard]::GetData('PNG'); Exige ([bool]$m) 'con transparencia lleva también el PNG'
-if ($m) { $b = New-Object Drawing.Bitmap $m; $c1 = $b.GetPixel(10, 10); $c2 = $b.GetPixel(5000, 10)
-  Exige ($c1.A -eq 0 -and $c2.A -eq 128 -and $c2.G -eq 200) "el PNG conserva la transparencia: $c1 $c2"; $b.Dispose() }
+# Contra el archivo: al crearlo, Windows puede correr en uno el color de lo que es transparente a medias.
+if ($m) { $b = New-Object Drawing.Bitmap $m; $o = New-Object Drawing.Bitmap 'C:\fotos\calada\calada.png'
+  $c1 = $b.GetPixel(10, 10); $c2 = $b.GetPixel(5000, 10); $o2 = $o.GetPixel(5000, 10); $o.Dispose()
+  Exige ($c1.A -eq 0 -and $c2.A -eq 128 -and $c2.ToArgb() -eq $o2.ToArgb()) "el PNG conserva la transparencia: $c1 $c2, y en el archivo $o2"; $b.Dispose() }
 Limpia
 
 # --- Ventana: mover desde la foto, recordar lugar y modo

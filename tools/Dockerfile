@@ -1,6 +1,6 @@
 # Entorno para compilar Zas hacia Windows desde Linux y probarlo con Wine.
 # Las huellas fijan qué imagen se usa; Dependabot propone las nuevas.
-FROM rust:1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS compilar
+FROM rust:1-trixie@sha256:6b610a3d7898d4531aee71ec90b7ac072f128c323e5719af8ff8a97fd1fbe663 AS compilar
 RUN apt-get update && apt-get install -y --no-install-recommends \
       gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 cmake nasm \
     && rm -rf /var/lib/apt/lists/*

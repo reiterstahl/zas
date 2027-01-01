@@ -21,7 +21,7 @@ Sibling of **[Pidi](https://github.com/reiterstahl/pidi)**, the PDF reader, and 
 
 **[⬇ Download Zas 1.9.0 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.9.0/Instalar-Zas-1.9.0.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.7.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.9.0/Zas-portable-1.9.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.9.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.9.0/Zas-portable-1.9.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -177,7 +177,7 @@ Earlier runs, on the desktop: Zas 1.3.0 with [default options](docs/resultados/2
 - **Zoom:** scroll towards the cursor, drag to move around, double-click for actual size.
 - **Formats:** JPEG, PNG, WebP, GIF, BMP, HEIC, AVIF and SVG. Animated GIF, WebP, PNG and SVG files play, and you choose from the menu whether they repeat.
 - **SVG drawn for your screen**, text included, and sharp up to 8192 pixels when you zoom in. Zas never opens other files or websites that a drawing points to, and does not run its scripts.
-- **Copy and paste:** <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>⌘</kbd>+<kbd>C</kbd> on Mac) copies the whole image, at full size and rotated the way you see it, to paste it into another program. Transparent parts stay transparent where the other program supports it, and turn white where it does not. You can still paste after closing Zas.
+- **Copy and paste:** <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the whole image, at full size and rotated the way you see it, to paste it into another program. Transparent parts stay transparent where the other program supports it, and turn white where it does not. You can still paste after closing Zas. Windows and Linux only for now.
 - **True colors:** embedded color profiles, such as the Display P3 of iPhone photos, are converted to sRGB.
 - **Phone photos the right way up**, thanks to EXIF orientation.
 - **Full screen or window:** drag the window from anywhere on the photo. Zas remembers the mode, position and size you used last.
@@ -214,10 +214,10 @@ It has been tested on macOS 15 and 26, on GitHub's machines. The background opti
 
 ### Linux (beta)
 
-For 64-bit (x86-64) distributions with glibc 2.28 or later, on Wayland and X11. From [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.7.0-linux-beta):
+For 64-bit (x86-64) distributions with glibc 2.28 or later, on Wayland and X11. From [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.9.0-linux-beta):
 
-- **Debian, Ubuntu and derivatives:** download `zas_1.7.0_amd64.deb` and install it with `sudo apt install ./zas_1.7.0_amd64.deb`.
-- **Any other:** download `Zas-linux-1.7.0-x86_64.tar.gz`, extract it wherever you like and open `bin/zas`.
+- **Debian, Ubuntu and derivatives:** download `zas_1.9.0_amd64.deb` and install it with `sudo apt install ./zas_1.9.0_amd64.deb`.
+- **Any other:** download `Zas-linux-1.9.0-x86_64.tar.gz`, extract it wherever you like and open `bin/zas`.
 
 It has been tested on Zorin OS 18 with GNOME, in a virtual machine, and on virtual screens with KDE Plasma, GNOME 48, Openbox, Sway and Weston, with KDE and GNOME at scales from 100% to 200%. It has not been tried yet on a physical PC with Linux.
 
@@ -255,7 +255,7 @@ Zas does not collect or send any data. It never connects to the Internet, does n
 | Rotate clockwise (the file is not changed) | <kbd>R</kbd> | |
 | Full screen / window | <kbd>F</kbd> or <kbd>F11</kbd> | In full screen, click outside the photo |
 | Opening effect on / off | <kbd>E</kbd> | |
-| Copy the image | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Options menu |
+| Copy the image (Windows and Linux) | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Options menu |
 | Open another image | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
 | Options menu | <kbd>Menu</kbd> or <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
 | Close | <kbd>Esc</kbd> | |

@@ -29,6 +29,7 @@ mod idioma;
 #[cfg(windows)]
 mod menu;
 #[cfg(windows)]
+mod portapapeles;
 mod preferencias;
 #[cfg(windows)]
 mod preparar;

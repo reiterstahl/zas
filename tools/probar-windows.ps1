@@ -212,6 +212,40 @@ Clic ($r.Rr - 25) ($r.T + 15) 2; Foto 6-doble-clic
 Exige ((Ventana) -eq $h -and -not (Completa $h) -and -not [W]::IsZoomed($h)) 'el segundo clic no cierra la ventana'
 if ((Ventana) -eq $h) { Tecla 0x46; Cierra }
 
+# --- Copiar: con Ctrl+C y desde el menú, entera, girada, con transparencia, y aunque se cierre enseguida
+function Ctrl-C { [W]::keybd_event(0x11, 0, 0, 0); [W]::keybd_event(0x43, 0, 0, 0); [W]::keybd_event(0x43, 0, 2, 0); [W]::keybd_event(0x11, 0, 2, 0) }
+# Medidas de lo copiado y el color de dos puntos, dados en fracciones del lado.
+function Pegado($x1, $y1, $x2, $y2) {
+  $i = [Windows.Forms.Clipboard]::GetImage(); if (-not $i) { return 'nada' }
+  $b = New-Object Drawing.Bitmap $i; $de = { param($u, $v) $c = $b.GetPixel([int]($u * $b.Width), [int]($v * $b.Height)); "$($c.R),$($c.G),$($c.B)" }
+  "$($b.Width)x$($b.Height) $(& $de $x1 $y1) $(& $de $x2 $y2)"; $b.Dispose(); $i.Dispose() }
+function Limpia { [Windows.Forms.Clipboard]::Clear() }
+Limpia; $h = Abre; Tecla 0x31; 1..3 | ForEach-Object { Tecla 0x6B }; Ctrl-C; Start-Sleep -Milliseconds 400; Foto 6-copiada; Start-Sleep 1
+$q = Pegado 0.5 0.5 0.1 0.1; Exige ($q -eq '1500x1500 255,0,0 0,0,255') "Ctrl+C copia la foto entera aunque esté ampliada: $q"
+Exige (-not [Windows.Forms.Clipboard]::ContainsData('PNG')) 'sin transparencia va solo el mapa de bits'
+Limpia; [void][W]::SetCursorPos(200, 200); [W]::mouse_event(8, 0, 0, 0, 0); [W]::mouse_event(16, 0, 0, 0, 0); Start-Sleep -Milliseconds 700
+1..3 | ForEach-Object { Tecla 0x28 }; Tecla 0x0D; Start-Sleep 1
+$q = Pegado 0.5 0.5 0.1 0.1; Exige ($q -eq '1500x1500 255,0,0 0,0,255') "el menú copia: $q"; Cierra
+$q = Pegado 0.5 0.5 0.1 0.1; Exige ($q -eq '1500x1500 255,0,0 0,0,255') "se puede pegar con Zas cerrado: $q"
+Limpia; Toma-Frente; Start-Process $zas -ArgumentList 'C:\fotos\giro\giro.png'; $h = Espera; Start-Sleep -Milliseconds 1800; Tecla 0x52; Ctrl-C; Start-Sleep 1; Cierra
+$q = Pegado 0.5 0.25 0.5 0.75; Exige ($q -eq '300x600 255,0,0 0,0,255') "copia la foto girada: $q"
+# Transparente a la izquierda, verde a medias a la derecha. Grande, para que Esc llegue antes de que termine.
+$b = New-Object Drawing.Bitmap 6000, 4000, ([Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$g = [Drawing.Graphics]::FromImage($b); $g.CompositingMode = 'SourceCopy'; $v = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(128, 0, 200, 0))
+$g.FillRectangle($v, 3000, 0, 3000, 4000); $g.Dispose(); New-Item -ItemType Directory -Force C:\fotos\calada | Out-Null; $b.Save('C:\fotos\calada\calada.png'); $b.Dispose()
+Limpia; Toma-Frente; Start-Process $zas -ArgumentList 'C:\fotos\calada\calada.png'; $h = Espera; Start-Sleep 3
+$reloj = [Diagnostics.Stopwatch]::StartNew(); Ctrl-C; [W]::keybd_event(0x1B, 0, 0, 0); [W]::keybd_event(0x1B, 0, 2, 0)
+$oculta = $null; while ((Get-Process zas -ErrorAction SilentlyContinue) -and $reloj.ElapsedMilliseconds -lt 12000) {
+  if ($null -eq $oculta -and -not [W]::IsWindowVisible($h)) { $oculta = $reloj.ElapsedMilliseconds }; Start-Sleep -Milliseconds 5 }
+$cerro = $reloj.ElapsedMilliseconds
+$q = Pegado 0.25 0.5 0.75 0.5; Exige ($q -eq '6000x4000 255,255,255 127,227,127') "copiar y cerrar en el acto: $q; oculta a los $oculta ms, terminó a los $cerro"
+$m = [Windows.Forms.Clipboard]::GetData('PNG'); Exige ([bool]$m) 'con transparencia lleva también el PNG'
+# Contra el archivo: al crearlo, Windows puede correr en uno el color de lo que es transparente a medias.
+if ($m) { $b = New-Object Drawing.Bitmap $m; $o = New-Object Drawing.Bitmap 'C:\fotos\calada\calada.png'
+  $c1 = $b.GetPixel(10, 10); $c2 = $b.GetPixel(5000, 10); $o2 = $o.GetPixel(5000, 10); $o.Dispose()
+  Exige ($c1.A -eq 0 -and $c2.A -eq 128 -and $c2.ToArgb() -eq $o2.ToArgb()) "el PNG conserva la transparencia: $c1 $c2, y en el archivo $o2"; $b.Dispose() }
+Limpia
+
 # --- Ventana: mover desde la foto, recordar lugar y modo
 $h = Abre; Tecla 0x46
 Exige (-not (Completa $h)) 'F pasa a ventana'
@@ -239,15 +273,15 @@ Pref EfectoApertura 0; Pref AlAbrir 1; $h = Abre; Exige (Completa $h) 'siempre a
 # --- Menú: con el teclado, elige «Ninguna» en la transparencia
 [void][W]::SetCursorPos(200, 200); [W]::mouse_event(8, 0, 0, 0, 0); [W]::mouse_event(16, 0, 0, 0, 0); Start-Sleep -Milliseconds 700
 Foto 10-menu
-Tecla 0x28; Tecla 0x28; Tecla 0x28; Tecla 0x28; Tecla 0x27; Foto 11-submenu; Tecla 0x0D; Start-Sleep -Milliseconds 500
+1..5 | ForEach-Object { Tecla 0x28 }; Tecla 0x27; Foto 11-submenu; Tecla 0x0D; Start-Sleep -Milliseconds 500
 Exige ((Get-ItemProperty HKCU:\Software\Zas).Transparencia -eq 0) 'el menú cambia la transparencia'
 Exige (Cerca (Punto $x $my) 0 0 0) 'y se ve en el momento'; Foto 12-sin-transparencia
 Cierra
 
-# --- Preparar la primera foto: octava opción del menú
+# --- Preparar la primera foto: novena opción del menú
 $tarea = "Zas $env:USERNAME"
 function Alterna-Preparar { $script:h = Abre; [void][W]::SetCursorPos(200, 200); [W]::mouse_event(8, 0, 0, 0, 0); [W]::mouse_event(16, 0, 0, 0, 0); Start-Sleep -Milliseconds 700
-  1..8 | ForEach-Object { Tecla 0x28 }; Foto "$($args[0])-menu"; Tecla 0x0D; Start-Sleep -Milliseconds 1200; Foto $args[0]; Cierra }
+  1..9 | ForEach-Object { Tecla 0x28 }; Foto "$($args[0])-menu"; Tecla 0x0D; Start-Sleep -Milliseconds 1200; Foto $args[0]; Cierra }
 Exige (-not (Get-ScheduledTask $tarea -ErrorAction SilentlyContinue)) 'de fábrica no hay ninguna tarea'
 Alterna-Preparar 13-prepara
 $t = Get-ScheduledTask $tarea -ErrorAction SilentlyContinue

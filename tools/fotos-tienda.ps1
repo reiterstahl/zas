@@ -58,7 +58,7 @@ try {
     Pref Transparencia 60; Pref ModoVentana 0
     $null = Abre "$c\$($n[2]).jpg"; Foto "$i-crudo-3"
     # El menú, con las opciones de transparencia a la vista.
-    [void][F]::SetCursorPos(860, 330); Tecla 0x5D 700; foreach ($k in 1..4) { Tecla 0x28 }; Tecla 0x27 700; Foto "$i-crudo-4"
+    [void][F]::SetCursorPos(860, 330); Tecla 0x5D 700; foreach ($k in 1..5) { Tecla 0x28 }; Tecla 0x27 700; Foto "$i-crudo-4"
     [void][F]::SetCursorPos(1919, 540); Cierra
     Remove-Item $c -Recurse
   }

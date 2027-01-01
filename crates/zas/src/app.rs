@@ -2,17 +2,18 @@
 
 use crate::gpu::{Dispositivos, Escena, Gpu, Textura};
 use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
+use crate::portapapeles::Lista;
 use crate::preferencias::{self, Aspecto};
 use crate::tiempos::{anotar, marcar};
 use crate::ventana::{self, Buzon};
 use crate::{adelanto, apertura, dinamico, gdi, preparar};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, pose};
 use zas_nucleo::{
-    Animacion, Cambio, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos,
+    Animacion, Cambio, Cargador, Copia, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos,
 };
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
@@ -29,6 +30,8 @@ const ESPERA_GPU: Duration = Duration::from_millis(250);
 const ESPERA_GPU_TRASLUCIDA: Duration = Duration::from_secs(3);
 const DURACION_ROTULO: Duration = Duration::from_millis(1400);
 const DURACION_AVISO: Duration = Duration::from_secs(5);
+/// Lo que se espera, como mucho, a que termine una copia si se cierra la ventana en el medio.
+const ESPERA_COPIA: Duration = Duration::from_secs(10);
 const PASO_ZOOM: f64 = 1.25;
 
 #[derive(Default)]
@@ -71,6 +74,8 @@ pub enum Mensaje {
     Completa(u64, Result<Foto, zas_nucleo::Error>),
     /// La animación tiene un cuadro para mostrar.
     Cuadro,
+    /// Terminó de prepararse lo que se pidió copiar.
+    Copia,
 }
 
 struct Mostrada {
@@ -112,6 +117,8 @@ pub struct App {
     /// El texto y su motivo.
     error: Option<(String, zas_nucleo::Error)>,
     esperando: Option<Instant>,
+    /// Por donde llega lo último que se pidió copiar.
+    copia: Option<mpsc::Receiver<Option<Lista>>>,
     /// Cuántas veces se pidió una versión a escala real.
     pedidos: u64,
     vista: Vista,
@@ -162,6 +169,7 @@ impl App {
             giro: 0,
             error: None,
             esperando: None,
+            copia: None,
             pedidos: 0,
             vista: Vista::nueva(tamano, (1, 1)),
             tamano,
@@ -399,6 +407,7 @@ impl App {
                 self.pintar();
             }
             Mensaje::Cuadro => self.avanzar(),
+            Mensaje::Copia => self.recibir_copia(),
         }
     }
 
@@ -550,6 +559,50 @@ impl App {
         }
         self.pedir();
         self.pintar();
+    }
+
+    /// Copia la imagen que se ve, entera aunque esté ampliada. De una animación, el cuadro del momento.
+    pub fn copiar(&mut self) {
+        let Some(m) = &self.mostrada else { return };
+        let (ruta, giro) = (m.ruta.clone(), m.giro);
+        let cuadro = self.cuadro.clone().filter(|_| m.foto.animada);
+        let (entregar, copia) = mpsc::channel();
+        let buzon = self.buzon.clone();
+        std::thread::spawn(move || {
+            let copia = match cuadro {
+                Some(c) => Some(Copia::de_mapa(c, giro)),
+                None => Copia::del_archivo(&ruta, giro).ok(),
+            };
+            _ = entregar.send(copia.and_then(|c| Lista::nueva(&c)));
+            buzon.enviar(Mensaje::Copia);
+        });
+        // Si había otra en camino, ya no llega a ningún lado.
+        self.copia = Some(copia);
+        self.rotular_por(textos().copiando.into(), ESPERA_COPIA);
+        self.pintar();
+    }
+
+    fn recibir_copia(&mut self) {
+        let lista = match self.copia.as_ref().map(mpsc::Receiver::try_recv) {
+            Some(Ok(lista)) => lista,
+            Some(Err(mpsc::TryRecvError::Disconnected)) => None,
+            // El aviso es de una anterior.
+            Some(Err(mpsc::TryRecvError::Empty)) | None => return,
+        };
+        self.copia = None;
+        let puesta = lista.is_some_and(|l| l.entregar(self.hwnd));
+        let t = textos();
+        self.rotular(if puesta { t.copiada } else { t.sin_copiar }.into());
+        self.pintar();
+    }
+
+    /// La ventana se está cerrando: lo que se pidió copiar tiene que llegar igual.
+    pub fn terminar_de_copiar(&mut self) {
+        if let Some(copia) = self.copia.take()
+            && let Ok(Some(lista)) = copia.recv_timeout(ESPERA_COPIA)
+        {
+            lista.entregar(self.hwnd);
+        }
     }
 
     pub fn zoom(&mut self, pasos: f64, punto: Option<(f64, f64)>) {

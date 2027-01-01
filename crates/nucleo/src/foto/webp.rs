@@ -98,7 +98,7 @@ mod pruebas {
     #[test]
     fn respeta_la_reserva_y_cancela_entre_bloques() {
         let negar = |paso: Paso| !matches!(paso, Paso::Decodificar(_));
-        let r = super::super::otros_formatos(FOTO, [0; 3], &negar);
+        let r = super::super::otros_formatos(FOTO, Some([0; 3]), &negar);
         assert_eq!(r.err(), Some(Error::Cancelada));
         let llamadas = Cell::new(0);
         let cancelar = |_: Paso| {

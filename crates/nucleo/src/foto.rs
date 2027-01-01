@@ -95,6 +95,17 @@ pub fn abrir_con(
     preparar(ruta, destino, (fondo, giro), true, hilos, permiso)
 }
 
+/// La foto entera y a escala real, para llevarla a otro lado: con sus partes transparentes.
+/// Los SVG no tienen un tamaño propio y se dibujan de `lado_svg` píxeles de lado.
+pub(crate) fn abrir_suelta(ruta: &Path, giro: u8, lado_svg: usize) -> Result<Mapa, Error> {
+    /// Más que cualquier foto, y lejos de desbordar las cuentas.
+    const ENTERA: usize = MAX_PIXELES;
+    let datos = leer(ruta, &siempre)?;
+    let lado = if svg::es(&datos) { lado_svg } else { ENTERA };
+    a_salvo(|| interpretar(&datos, (lado, lado), None, giro, false, nucleos(), &siempre))
+        .map(|f| f.mapa)
+}
+
 /// Cuántos hilos vale la pena usar para una sola foto.
 pub fn nucleos() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get()).min(16)
@@ -172,17 +183,19 @@ pub fn a_salvo<T>(abrir: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> 
     catch_unwind(AssertUnwindSafe(abrir)).unwrap_or(Err(Error::Danada))
 }
 
-/// Abre una foto que ya está en memoria.
+/// Abre una foto que ya está en memoria. Sin fondo, las partes transparentes quedan como vienen: el cuarto
+/// byte de cada píxel dice cuánto tapa, sin multiplicar los otros tres.
 pub fn interpretar(
     datos: &[u8],
     destino: (usize, usize),
-    fondo: [u8; 3],
+    fondo: impl Into<Option<[u8; 3]>>,
     giro: u8,
     a_pantalla: bool,
     hilos: usize,
     permiso: Permiso,
 ) -> Result<Foto, Error> {
     let t = Instant::now();
+    let fondo = fondo.into();
     let mut animada = false;
     let (mapa, original, orientacion, icc) = if datos.starts_with(&[0xFF, 0xD8]) {
         let o = Orientacion::de_jpeg(datos).girar(giro);
@@ -245,7 +258,11 @@ type Decodificada = (Mapa, (usize, usize), Orientacion, Option<Vec<u8>>);
 
 /// PNG, WebP, GIF y BMP; con lo demás se intenta por el sistema. El formato sale del contenido, no de
 /// la extensión.
-fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Decodificada, Error> {
+fn otros_formatos(
+    datos: &[u8],
+    fondo: Option<[u8; 3]>,
+    permiso: Permiso,
+) -> Result<Decodificada, Error> {
     use image::ImageFormat::{Bmp, Gif, Png, WebP};
     let formato = image::guess_format(datos).ok();
     if !matches!(formato, Some(Png | WebP | Gif | Bmp)) {
@@ -256,6 +273,10 @@ fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Deco
         }
         let DelSistema { mut mapa, orientacion, icc, opaca } = abrir(datos, formato, permiso)?;
         let original = (mapa.ancho, mapa.alto);
+        if opaca && fondo.is_none() {
+            // El sistema no aclara qué dejó en el cuarto byte.
+            mapa.bgrx.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+        }
         let icc = if opaca { icc } else { apoyar_con_perfil(&mut mapa, fondo, icc) };
         return Ok((mapa, original, orientacion, icc));
     }
@@ -291,11 +312,17 @@ fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Deco
 
 /// El fondo ya está en los colores de la pantalla: primero se convierte la foto y después se apoya.
 /// Devuelve el perfil que falta aplicar, que ya no es ninguno.
-fn apoyar_con_perfil(m: &mut Mapa, fondo: [u8; 3], icc: Option<Vec<u8>>) -> Option<Vec<u8>> {
+fn apoyar_con_perfil(
+    m: &mut Mapa,
+    fondo: Option<[u8; 3]>,
+    icc: Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
     if let Some(p) = icc.and_then(|icc| Perfil::leer(&icc)).filter(|p| !p.es_de_tintas()) {
         p.aplicar(m);
     }
-    apoyar(m, fondo);
+    if let Some(fondo) = fondo {
+        apoyar(m, fondo);
+    }
     None
 }
 

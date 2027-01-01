@@ -527,6 +527,7 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             Some(())
         }
         WM_DESTROY => {
+            con_app(App::terminar_de_copiar);
             recordar_lugar(hwnd);
             terminar();
             Some(())
@@ -547,6 +548,7 @@ fn tecla(hwnd: HWND, vk: VIRTUAL_KEY, repetida: bool) -> Option<()> {
             elegir(hwnd);
             Some(())
         }
+        VK_C | VK_INSERT if ctrl && !repetida => con_app(App::copiar),
         VK_F | VK_F11 if !repetida => {
             alternar_pantalla_completa(hwnd);
             Some(())
@@ -724,6 +726,7 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
     match menu::elegir(hwnd, p, &estado) {
         Some(Accion::AlternarVentana) => alternar_pantalla_completa(hwnd),
         Some(Accion::AbrirOtra) => elegir(hwnd),
+        Some(Accion::Copiar) => _ = con_app(App::copiar),
         Some(Accion::Girar) => _ = con_app(App::girar),
         Some(Accion::Repetir) => _ = con_app(App::alternar_repeticion),
         Some(Accion::AlternarEfecto) => _ = con_app(App::alternar_efecto),

@@ -48,7 +48,8 @@ impl Envio {
     }
 }
 
-/// Desde acá, la memoria que se suelta vuelve enseguida al sistema en vez de guardarse para la próxima foto.
+/// Desde acá, la memoria que se suelta vuelve enseguida al sistema en vez de guardarse para la próxima
+/// foto: si se cierra la ventana, de fondo queda poco más que lo copiado.
 pub fn achicarse() {
     // SAFETY: solo cambia un ajuste de la biblioteca de C.
     #[cfg(target_env = "gnu")]

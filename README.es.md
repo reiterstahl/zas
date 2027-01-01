@@ -177,7 +177,7 @@ Corridas anteriores, en la PC de escritorio: Zas 1.3.0 con las [opciones de fáb
 - **Zoom:** rueda hacia el cursor, arrastrar para moverse y doble clic para el tamaño real.
 - **Formatos:** JPEG, PNG, WebP, GIF, BMP, HEIC, AVIF y SVG. Los GIF, WebP, PNG y SVG animados se mueven, y desde el menú elegís si se repiten.
 - **SVG dibujados para tu pantalla**, con sus textos, y nítidos hasta los 8192 píxeles al ampliarlos. Zas nunca abre otros archivos ni sitios a los que apunte un dibujo, ni ejecuta sus programas.
-- **Copiar y pegar:** <kbd>Ctrl</kbd>+<kbd>C</kbd> copia la imagen entera, a tamaño real y girada como la ves, para pegarla en otro programa. Lo transparente sigue transparente si el otro programa lo admite, y si no, queda blanco. Por ahora, solo en Windows.
+- **Copiar y pegar:** <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>⌘</kbd>+<kbd>C</kbd> en Mac) copia la imagen entera, a tamaño real y girada como la ves, para pegarla en otro programa. Lo transparente sigue transparente si el otro programa lo admite, y si no, queda blanco. Se puede pegar aunque ya hayas cerrado Zas.
 - **Colores fieles:** los perfiles de color incluidos en la foto, como el Display P3 de los iPhone, se convierten a sRGB.
 - **Fotos de celular siempre derechas**, gracias a la orientación EXIF.
 - **Pantalla completa o ventana:** la ventana se mueve arrastrándola desde cualquier parte de la foto. Zas recuerda el último modo, lugar y tamaño.
@@ -255,7 +255,7 @@ Zas no junta ni manda ningún dato. No se conecta a Internet, no pide permisos d
 | Girar en el sentido del reloj (el archivo no cambia) | <kbd>R</kbd> | |
 | Pantalla completa / ventana | <kbd>F</kbd> o <kbd>F11</kbd> | A pantalla completa, un clic fuera de la foto |
 | Efecto de apertura sí / no | <kbd>E</kbd> | |
-| Copiar la imagen (Windows) | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Menú de opciones |
+| Copiar la imagen | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Menú de opciones |
 | Abrir otra imagen | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarla sobre la ventana |
 | Menú de opciones | <kbd>Menú</kbd> o <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
 | Cerrar | <kbd>Esc</kbd> | |

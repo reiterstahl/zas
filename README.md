@@ -177,7 +177,7 @@ Earlier runs, on the desktop: Zas 1.3.0 with [default options](docs/resultados/2
 - **Zoom:** scroll towards the cursor, drag to move around, double-click for actual size.
 - **Formats:** JPEG, PNG, WebP, GIF, BMP, HEIC, AVIF and SVG. Animated GIF, WebP, PNG and SVG files play, and you choose from the menu whether they repeat.
 - **SVG drawn for your screen**, text included, and sharp up to 8192 pixels when you zoom in. Zas never opens other files or websites that a drawing points to, and does not run its scripts.
-- **Copy and paste:** <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the whole image, at full size and rotated the way you see it, to paste it into another program. Transparent parts stay transparent where the other program supports it, and turn white where it does not. Windows only for now.
+- **Copy and paste:** <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>⌘</kbd>+<kbd>C</kbd> on Mac) copies the whole image, at full size and rotated the way you see it, to paste it into another program. Transparent parts stay transparent where the other program supports it, and turn white where it does not. You can still paste after closing Zas.
 - **True colors:** embedded color profiles, such as the Display P3 of iPhone photos, are converted to sRGB.
 - **Phone photos the right way up**, thanks to EXIF orientation.
 - **Full screen or window:** drag the window from anywhere on the photo. Zas remembers the mode, position and size you used last.
@@ -255,7 +255,7 @@ Zas does not collect or send any data. It never connects to the Internet, does n
 | Rotate clockwise (the file is not changed) | <kbd>R</kbd> | |
 | Full screen / window | <kbd>F</kbd> or <kbd>F11</kbd> | In full screen, click outside the photo |
 | Opening effect on / off | <kbd>E</kbd> | |
-| Copy the image (Windows) | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Options menu |
+| Copy the image | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Options menu |
 | Open another image | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
 | Options menu | <kbd>Menu</kbd> or <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
 | Close | <kbd>Esc</kbd> | |

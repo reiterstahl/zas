@@ -336,7 +336,6 @@ impl App {
             return Ok(());
         }
         self.ventana.esconder()?;
-        portapapeles::achicarse();
         let hasta = Instant::now() + ESPERA_COPIA;
         while self.copiando {
             match self.llegan.recv_timeout(hasta.saturating_duration_since(Instant::now())) {
@@ -787,6 +786,7 @@ impl App {
         let Some(m) = &self.mostrada else { return Ok(()) };
         let (ruta, giro) = (m.ruta.clone(), m.giro);
         let cuadro = self.cuadro.clone().filter(|_| m.foto.animada);
+        portapapeles::achicarse();
         self.ventana.ofrecer()?;
         self.copias += 1;
         self.copiando = true;

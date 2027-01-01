@@ -61,5 +61,4 @@ visor de imágenes, visor de fotos, abrir fotos, ver heic, ver webp, ver svg, ga
 
 ## Novedades de esta versión
 
-• Copiá la imagen con Ctrl+C o desde el menú del clic derecho, y pegala en otro programa. Va entera, a tamaño real y girada como la ves.
-• Colores más fieles en algunas fotos.
+Copiá la imagen con Ctrl+C o desde el menú del clic derecho, y pegala en otro programa. Va entera, a tamaño real y girada como la ves.

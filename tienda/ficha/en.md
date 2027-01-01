@@ -61,5 +61,4 @@ image viewer, photo viewer, picture viewer, heic viewer, webp viewer, svg viewer
 
 ## What's new in this version
 
-• Copy the image with Ctrl+C or from the right-click menu, and paste it into another program. You get the whole image, at full size and rotated the way you see it.
-• More faithful colors in some photos.
+Copy the image with Ctrl+C or from the right-click menu, and paste it into another program. You get the whole image, at full size and rotated the way you see it.

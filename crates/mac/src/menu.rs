@@ -50,6 +50,7 @@ pub fn mostrar(lienzo: &Lienzo, e: &NSEvent, hay_foto: bool, repite: Option<bool
     renglon(&m, modo, sel!(zasAlternar:), "f", sola);
     renglon(&m, t.abrir_otra, sel!(zasAbrir:), "o", cmd);
     if hay_foto {
+        renglon(&m, t.copiar, sel!(zasCopiar:), "c", cmd);
         renglon(&m, t.girar, sel!(zasGirar:), "r", sola);
     }
     if let Some(si) = repite {
@@ -70,7 +71,7 @@ pub fn mostrar(lienzo: &Lienzo, e: &NSEvent, hay_foto: bool, repite: Option<bool
     NSMenu::popUpContextMenu_withEvent_forView(&m, e, lienzo);
 }
 
-/// La barra de arriba. Sin ella no funcionan ⌘Q, ⌘W ni ⌘O.
+/// La barra de arriba. Sin ella no funcionan ⌘Q, ⌘W, ⌘O ni ⌘C.
 pub fn poner_barra(app: &NSApplication) {
     let hilo = app.mtm();
     let (t, cmd) = (textos(), NSEventModifierFlags::Command);
@@ -84,5 +85,8 @@ pub fn poner_barra(app: &NSApplication) {
     renglon(&archivo, t.abrir_otra, sel!(zasAbrir:), "o", cmd);
     renglon(&archivo, t.cerrar, sel!(zasCerrar:), "w", cmd);
     colgar(&barra, &archivo);
+    let edicion = nuevo(hilo, t.edicion);
+    renglon(&edicion, t.copiar, sel!(zasCopiar:), "c", cmd);
+    colgar(&barra, &edicion);
     app.setMainMenu(Some(&barra));
 }

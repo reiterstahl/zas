@@ -248,6 +248,11 @@ define_class!(
             ventana::alternar();
         }
 
+        #[unsafe(method(zasCopiar:))]
+        fn copiar(&self, _: &NSMenuItem) {
+            con_app(App::copiar);
+        }
+
         #[unsafe(method(zasGirar:))]
         fn girar(&self, _: &NSMenuItem) {
             con_app(App::girar);

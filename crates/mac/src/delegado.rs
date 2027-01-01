@@ -134,6 +134,7 @@ define_class!(
         #[unsafe(method(applicationWillTerminate:))]
         fn por_cerrar(&self, _: &NSNotification) {
             con_app(|a| a.ventana.recordar_lugar());
+            con_app(App::terminar_de_copiar);
         }
 
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]

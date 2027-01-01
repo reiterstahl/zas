@@ -11,18 +11,23 @@ use crate::tiempos::Tiempos;
 use crate::ventana::Ventana;
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::rc::Retained;
-use objc2_foundation::NSString;
+use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG};
+use objc2_foundation::{NSData, NSString};
 use objc2_quartz_core::CATransaction;
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use zas_nucleo::marca::TINTA;
-use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos};
+use zas_nucleo::{
+    Animacion, Cargador, Copia, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos,
+};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 const PACIENCIA: Duration = Duration::from_millis(150);
 const DURACION_ROTULO: Duration = Duration::from_millis(1400);
+/// Lo que se espera, como mucho, a que termine una copia si se cierra Zas en el medio.
+const ESPERA_COPIA: Duration = Duration::from_secs(10);
 const PASO_ZOOM: f64 = 1.25;
 /// Lo más grande que la gráfica de cualquier Mac con Metal toma de una vez.
 const MAX_LADO: usize = 16384;
@@ -53,6 +58,8 @@ enum Mensaje {
     Completa(u64, Result<Foto, zas_nucleo::Error>),
     /// La animación tiene un cuadro para mostrar.
     Cuadro,
+    /// Terminó de prepararse lo que se pidió copiar.
+    Copia,
 }
 
 fn enviar(m: Mensaje) {
@@ -114,6 +121,8 @@ pub struct App {
     densidad: f64,
     /// Texto y momento en que se va.
     rotulo: Option<(String, Instant)>,
+    /// Por donde llega lo último que se pidió copiar, como PNG.
+    copia: Option<mpsc::Receiver<Option<Vec<u8>>>>,
     visible: bool,
     /// Ya se encargó todo lo que podía esperar a la primera foto.
     preparado: bool,
@@ -147,6 +156,7 @@ impl App {
             tamano,
             densidad,
             rotulo: None,
+            copia: None,
             visible: false,
             preparado: false,
         }
@@ -290,6 +300,7 @@ impl App {
                 self.pintar();
             }
             Mensaje::Cuadro => self.avanzar(),
+            Mensaje::Copia => self.recibir_copia(),
         }
     }
 
@@ -463,9 +474,55 @@ impl App {
         self.pintar();
     }
 
+    /// Copia la imagen que se ve, entera aunque esté ampliada. De una animación, el cuadro del momento.
+    pub fn copiar(&mut self) {
+        let Some(m) = &self.mostrada else { return };
+        let (ruta, giro) = (m.ruta.clone(), m.giro);
+        let cuadro = self.cuadro.clone().filter(|_| m.foto.animada);
+        let (entregar, copia) = mpsc::channel();
+        std::thread::spawn(move || {
+            let copia = match cuadro {
+                Some(c) => Some(Copia::de_mapa(c, giro)),
+                None => Copia::del_archivo(&ruta, giro).ok(),
+            };
+            _ = entregar.send(copia.and_then(|c| c.png()));
+            enviar(Mensaje::Copia);
+        });
+        // Si había otra en camino, ya no llega a ningún lado.
+        self.copia = Some(copia);
+        self.rotular_por(textos().copiando.into(), ESPERA_COPIA);
+        self.pintar();
+    }
+
+    fn recibir_copia(&mut self) {
+        let png = match self.copia.as_ref().map(mpsc::Receiver::try_recv) {
+            Some(Ok(png)) => png,
+            Some(Err(mpsc::TryRecvError::Disconnected)) => None,
+            // El aviso es de una anterior.
+            Some(Err(mpsc::TryRecvError::Empty)) | None => return,
+        };
+        self.copia = None;
+        let t = textos();
+        let puesta = png.is_some_and(|p| al_portapapeles(&p));
+        self.avisar(if puesta { t.copiada } else { t.sin_copiar });
+    }
+
+    /// Zas se está cerrando: lo que se pidió copiar tiene que llegar igual.
+    pub fn terminar_de_copiar(&mut self) {
+        if let Some(copia) = self.copia.take()
+            && let Ok(Some(png)) = copia.recv_timeout(ESPERA_COPIA)
+        {
+            al_portapapeles(&png);
+        }
+    }
+
     fn rotular(&mut self, texto: String) {
-        self.rotulo = Some((texto, Instant::now() + DURACION_ROTULO));
-        despertar_en(DURACION_ROTULO);
+        self.rotular_por(texto, DURACION_ROTULO);
+    }
+
+    fn rotular_por(&mut self, texto: String, cuanto: Duration) {
+        self.rotulo = Some((texto, Instant::now() + cuanto));
+        despertar_en(cuanto);
     }
 
     pub fn avisar(&mut self, texto: &str) {
@@ -586,6 +643,13 @@ impl App {
         };
         self.capas.pintar((self.tamano, self.densidad), cuadro, escrito);
     }
+}
+
+/// Queda en manos de macOS, que se la da a cada programa en el formato que pida, aunque Zas ya esté cerrado.
+fn al_portapapeles(png: &[u8]) -> bool {
+    let p = NSPasteboard::generalPasteboard();
+    p.clearContents();
+    p.setData_forType(Some(&NSData::with_bytes(png)), unsafe { NSPasteboardTypePNG })
 }
 
 fn girado(m: &Mapa, giro: u8) -> Option<Imagen> {

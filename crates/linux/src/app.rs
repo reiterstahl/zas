@@ -10,14 +10,14 @@ use crate::menu::{self, Accion, Menu, Sigue};
 use crate::pintar::{Area, Fondo, Niveles};
 use crate::preferencias::Aspecto;
 use crate::tiempos::Tiempos;
-use crate::{logo, preferencias};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use crate::{logo, portapapeles, preferencias};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 use zas_nucleo::marca::TINTA;
 use zas_nucleo::{
-    Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos, reducir,
+    Animacion, Cargador, Copia, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos, reducir,
 };
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
@@ -30,6 +30,8 @@ const CUADRO: Duration = Duration::from_millis(8);
 /// Alto inicial de la foto, en puntos: más o menos lo que mide una miniatura.
 const MINIATURA: f64 = 96.0;
 const DURACION_ROTULO: Duration = Duration::from_millis(1400);
+/// Lo que se espera, como mucho, a que termine una copia.
+const ESPERA_COPIA: Duration = Duration::from_secs(10);
 /// Cuánto se espera, al estirar la ventana, para pedir la foto a la medida nueva.
 const CALMA: Duration = Duration::from_millis(120);
 const DOBLE_CLIC: Duration = Duration::from_millis(400);
@@ -54,6 +56,8 @@ enum Mensaje {
     Eleccion(Eleccion),
     Color(DeColor),
     SinNavegador,
+    /// Qué número de copia es, y la imagen si se pudo.
+    Copia(u64, Option<portapapeles::Imagen>),
 }
 
 /// Manda mensajes y despierta a la ventana.
@@ -188,6 +192,9 @@ pub struct App {
     bienvenida: Option<Instant>,
     menu: Option<Menu>,
     eligiendo: bool,
+    /// Cuántas veces se copió, y si la última todavía se está preparando.
+    copias: u64,
+    copiando: bool,
 
     mouse: (f64, f64),
     arrastre: Option<Arrastre>,
@@ -249,6 +256,8 @@ pub fn correr(ventana: Box<dyn Ventana>, foto: Option<PathBuf>, tiempos: Tiempos
         bienvenida: None,
         menu: None,
         eligiendo: false,
+        copias: 0,
+        copiando: false,
         mouse: (-1.0, -1.0),
         arrastre: None,
         ultimo_clic: None,
@@ -259,7 +268,8 @@ pub fn correr(ventana: Box<dyn Ventana>, foto: Option<PathBuf>, tiempos: Tiempos
         cerrar: false,
     };
     app.arrancar(foto)?;
-    app.atender_todo()
+    app.atender_todo()?;
+    app.dejar_lo_copiado()
 }
 
 impl App {
@@ -315,6 +325,49 @@ impl App {
         Ok(())
     }
 
+    /// Ya sin ventana, entrega lo copiado a quien lo pegue, hasta que se copie otra cosa.
+    fn dejar_lo_copiado(mut self) -> Res<()> {
+        if self.copias == 0 {
+            return Ok(());
+        }
+        // Puede ser de hace un instante, y que todavía falte la respuesta del escritorio.
+        self.ventana.asegurar()?;
+        if !self.ventana.ofrece() {
+            return Ok(());
+        }
+        self.ventana.esconder()?;
+        portapapeles::achicarse();
+        let hasta = Instant::now() + ESPERA_COPIA;
+        while self.copiando {
+            match self.llegan.recv_timeout(hasta.saturating_duration_since(Instant::now())) {
+                Ok(m @ Mensaje::Copia(..)) => self.recibir(m),
+                Ok(_) => {}
+                Err(_) => {
+                    self.copiando = false;
+                    self.ventana.entregar(None)?;
+                }
+            }
+        }
+        // Las fotos y todo lo demás ya no hacen falta.
+        let mut ventana = self.solo_la_ventana();
+        if ventana.ofrece() {
+            portapapeles::quedarse();
+        }
+        let mut llegaron = Vec::new();
+        loop {
+            ventana.eventos(&mut llegaron)?;
+            llegaron.clear();
+            if !ventana.ofrece() {
+                return Ok(());
+            }
+            dormir([ventana.fd()], ventana.plazo());
+        }
+    }
+
+    fn solo_la_ventana(self) -> Box<dyn Ventana> {
+        self.ventana
+    }
+
     /// Hasta que llegue algo, o hasta que haya que hacer algo.
     fn esperar(&self) {
         let mut plazos = vec![self.ventana.plazo(), self.recargar];
@@ -324,14 +377,8 @@ impl App {
         if self.bienvenida.is_some() && !self.sucia {
             plazos.push(Some(Instant::now() + CUADRO));
         }
-        let ahora = Instant::now();
-        let falta = plazos.into_iter().flatten().min().map(|t| t.saturating_duration_since(ahora));
-        // Se redondea para arriba: despertarse antes de tiempo sería dar vueltas en vano.
-        let falta = falta.map_or(-1, |f| f.as_micros().div_ceil(1000).min(60_000) as i32);
-        let de = |fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-        let mut de = [de(self.ventana.fd()), de(self.buzon.timbre.as_raw_fd())];
-        unsafe { libc::poll(de.as_mut_ptr(), 2, falta) };
-        if de[1].revents != 0 {
+        let plazo = plazos.into_iter().flatten().min();
+        if dormir([self.ventana.fd(), self.buzon.timbre.as_raw_fd()], plazo)[1] {
             self.buzon.atendido();
         }
     }
@@ -557,6 +604,16 @@ impl App {
                 }
             }
             Mensaje::SinNavegador => self.rotular(textos().sin_navegador.into()),
+            // Si se copió de nuevo, la anterior ya no sirve.
+            Mensaje::Copia(cual, png) => {
+                if cual == self.copias {
+                    self.copiando = false;
+                    let hay = png.is_some();
+                    let puesta = self.ventana.entregar(png).is_ok() && hay && self.ventana.ofrece();
+                    let t = textos();
+                    self.rotular(if puesta { t.copiada } else { t.sin_copiar }.into());
+                }
+            }
         }
     }
 
@@ -725,9 +782,33 @@ impl App {
         self.rotular(porcentaje(self.vista.escala()));
     }
 
+    /// Copia la imagen que se ve, entera aunque esté ampliada. De una animación, el cuadro del momento.
+    fn copiar(&mut self) -> Res<()> {
+        let Some(m) = &self.mostrada else { return Ok(()) };
+        let (ruta, giro) = (m.ruta.clone(), m.giro);
+        let cuadro = self.cuadro.clone().filter(|_| m.foto.animada);
+        self.ventana.ofrecer()?;
+        self.copias += 1;
+        self.copiando = true;
+        let (cual, b) = (self.copias, self.buzon.clone());
+        std::thread::spawn(move || {
+            let copia = match cuadro {
+                Some(c) => Some(Copia::de_mapa(Arc::unwrap_or_clone(c), giro)),
+                None => Copia::del_archivo(&ruta, giro).ok(),
+            };
+            b.mandar(Mensaje::Copia(cual, copia.and_then(|c| c.png()).map(Arc::new)));
+        });
+        self.rotular_por(textos().copiando.into(), ESPERA_COPIA);
+        Ok(())
+    }
+
     fn rotular(&mut self, texto: String) {
+        self.rotular_por(texto, DURACION_ROTULO);
+    }
+
+    fn rotular_por(&mut self, texto: String, cuanto: Duration) {
         self.pedir_letras();
-        self.rotulo = Some((texto, Instant::now() + DURACION_ROTULO));
+        self.rotulo = Some((texto, Instant::now() + cuanto));
         self.sucia = true;
     }
 
@@ -800,6 +881,7 @@ impl App {
         match a {
             Accion::Alternar => self.alternar()?,
             Accion::Abrir => self.elegir(),
+            Accion::Copiar => self.copiar()?,
             Accion::Girar => self.girar(),
             Accion::Repetir => self.alternar_repeticion(),
             Accion::Transparencia(t) => self.traslucir(t)?,
@@ -873,6 +955,7 @@ impl App {
             Tecla::Escape => self.cerrar = true,
             Tecla::Letra('q' | 'w') if ctrl => self.cerrar = true,
             Tecla::Letra('o') if ctrl => self.elegir(),
+            Tecla::Letra('c') if ctrl && !repetida => self.copiar()?,
             Tecla::Siguiente => self.mover(1, repetida),
             Tecla::Anterior => self.mover(-1, repetida),
             Tecla::Inicio => self.ir_al_extremo(false),
@@ -1294,6 +1377,16 @@ impl App {
             }
         }
     }
+}
+
+/// Hasta que llegue algo por uno de los canales, o hasta el plazo. Dice por cuáles llegó.
+fn dormir<const N: usize>(canales: [RawFd; N], plazo: Option<Instant>) -> [bool; N] {
+    let falta = plazo.map(|t| t.saturating_duration_since(Instant::now()));
+    // Se redondea para arriba: despertarse antes de tiempo sería dar vueltas en vano.
+    let falta = falta.map_or(-1, |f| f.as_micros().div_ceil(1000).min(60_000) as i32);
+    let mut de = canales.map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+    unsafe { libc::poll(de.as_mut_ptr(), N as libc::nfds_t, falta) };
+    de.map(|d| d.revents != 0)
 }
 
 /// `visible`: el ancho con el que se lo va a ver.

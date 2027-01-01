@@ -11,6 +11,7 @@ use zas_nucleo::marca::{CHISPA, TINTA};
 pub enum Accion {
     Alternar,
     Abrir,
+    Copiar,
     Girar,
     Repetir,
     Transparencia(u8),
@@ -200,6 +201,7 @@ impl Menu {
             Renglon::accion(t.abrir_otra, "Ctrl+O", Accion::Abrir),
         ];
         if e.hay_foto {
+            r.push(Renglon::accion(t.copiar, "Ctrl+C", Accion::Copiar));
             r.push(Renglon::accion(t.girar, "R", Accion::Girar));
         }
         if let Some(si) = e.repite {
@@ -425,7 +427,7 @@ mod pruebas {
         m.tecla(Tecla::Arriba);
         // Con cero elegido, hacia arriba da la vuelta y va al último.
         assert_eq!(m.tecla(Tecla::Entrar), Sigue::Hacer(Accion::Version));
-        for _ in 0..4 {
+        for _ in 0..5 {
             assert_eq!(m.tecla(Tecla::Abajo), Sigue::Abierto);
         }
         assert_eq!(m.raiz.elegido, Some(rama(&m, textos().transparencia)), "saltea la línea");
@@ -451,7 +453,7 @@ mod pruebas {
             assert!(x >= 0.0 && y >= 0.0 && x + w <= 800.0 && y + h <= 600.0);
             m.mouse(en(&m.raiz, 0));
             assert_eq!(m.clic(), Sigue::Hacer(Accion::Alternar));
-            m.mouse(en(&m.raiz, 3));
+            m.mouse(en(&m.raiz, 4));
             assert_eq!(m.raiz.elegido, None, "la línea no se elige");
             let i = rama(&m, textos().color);
             m.mouse(en(&m.raiz, i));

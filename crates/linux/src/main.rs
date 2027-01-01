@@ -23,6 +23,8 @@ mod menu;
 #[cfg(target_os = "linux")]
 mod pintar;
 #[cfg(target_os = "linux")]
+mod portapapeles;
+#[cfg(target_os = "linux")]
 mod preferencias;
 #[cfg(target_os = "linux")]
 mod sistema;

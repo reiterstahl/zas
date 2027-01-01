@@ -2,6 +2,7 @@
 //! a la izquierda, barra de título incluida.
 
 use crate::memoria::Lienzo;
+use crate::portapapeles::Imagen;
 use std::error::Error;
 use std::os::fd::RawFd;
 use std::path::PathBuf;
@@ -139,6 +140,14 @@ pub trait Ventana {
     fn mover(&mut self) -> Res<()>;
     fn estirar(&mut self, borde: Borde) -> Res<()>;
     fn cursor(&mut self, borde: Option<Borde>);
+    /// Se queda con el portapapeles. La imagen llega después: quien la pida antes la espera.
+    fn ofrecer(&mut self) -> Res<()>;
+    /// La imagen de lo último que se ofreció, o nada si no se pudo preparar.
+    fn entregar(&mut self, png: Option<Imagen>) -> Res<()>;
+    /// Lo que hay para pegar es de Zas, o alguien lo está recibiendo.
+    fn ofrece(&self) -> bool;
+    /// Cierra la ventana, pero sigue ofreciendo lo copiado.
+    fn esconder(&mut self) -> Res<()>;
     /// Guarda el lugar para la próxima vez.
     fn recordar(&self);
     /// Cómo la nombra el escritorio, para que un diálogo aparezca adelante.

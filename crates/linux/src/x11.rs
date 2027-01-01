@@ -4,6 +4,7 @@ use crate::evento::{
     Borde, Boton, Detras, Evento, LISTA_DE_ARCHIVOS, MAX_LISTA, Medidas, Res, Ventana,
 };
 use crate::memoria::Lienzo;
+use crate::portapapeles::{Imagen, PACIENCIA, PNG};
 use crate::{elegir, preferencias, teclado};
 use std::os::fd::{AsRawFd, RawFd};
 use std::time::{Duration, Instant};
@@ -18,6 +19,8 @@ use x11rb::wrapper::ConnectionExt as _;
 /// Cómo se llama en las preferencias.
 const LUGAR: &str = "ventana-x11";
 const MINIMO: (u16, u16) = (240, 180);
+/// Lo que se entrega de una vez al pegar. Más grande va de a pedazos.
+const PEDAZO: usize = 256 * 1024;
 
 x11rb::atom_manager! {
     Nombres: PedidoDeNombres {
@@ -28,7 +31,27 @@ x11rb::atom_manager! {
         XdndAware, XdndEnter, XdndPosition, XdndStatus, XdndLeave, XdndDrop, XdndFinished,
         XdndSelection, XdndTypeList, XdndActionCopy,
         ARCHIVOS: LISTA_DE_ARCHIVOS.as_bytes(),
+        CLIPBOARD, TARGETS, TIMESTAMP,
+        IMAGEN: PNG.as_bytes(),
     }
+}
+
+/// Lo que Zas ofrece para pegar.
+struct Ofrecida {
+    desde: u32,
+    /// Nada mientras se prepara.
+    png: Option<Imagen>,
+    /// Quienes ya la pidieron.
+    esperan: Vec<SelectionRequestEvent>,
+}
+
+/// Una imagen que se está entregando de a pedazos.
+struct Entrega {
+    a: Window,
+    donde: Atom,
+    datos: Imagen,
+    van: usize,
+    hasta: Instant,
 }
 
 pub struct X11 {
@@ -69,6 +92,12 @@ pub struct X11 {
     arrastran: Option<Window>,
     /// La ventana desde la que soltaron archivos, hasta que lleguen, y cuándo fue.
     soltaron: Option<(Window, u32)>,
+    /// Cuándo fue lo último que hizo la persona, según el servidor.
+    hora: u32,
+    /// Una ventana que no se ve, dueña de lo copiado: la otra a veces hay que volver a crearla.
+    duena: Window,
+    ofrecida: Option<Ofrecida>,
+    entregas: Vec<Entrega>,
 }
 
 impl X11 {
@@ -124,6 +153,10 @@ impl X11 {
             mouse: (mouse.root_x, mouse.root_y),
             arrastran: None,
             soltaron: None,
+            hora: x11rb::CURRENT_TIME,
+            duena: 0,
+            ofrecida: None,
+            entregas: Vec::new(),
         };
         let [_, _, w, h] = if en_ventana { este.lugar() } else { monitor };
         (este.medidas.ancho, este.medidas.alto) = (w as usize, h as usize);
@@ -289,6 +322,70 @@ impl X11 {
         Ok(())
     }
 
+    /// Alguien quiere pegar.
+    fn dar(&mut self, p: SelectionRequestEvent) -> Res<()> {
+        let n = &self.nombres;
+        // Los programas muy viejos no dicen dónde dejarlo.
+        let donde = if p.property == x11rb::NONE { p.target } else { p.property };
+        let (con, modo, atomo) = (&self.con, PropMode::REPLACE, AtomEnum::ATOM);
+        let mut puesto = false;
+        if let Some(o) = self.ofrecida.as_mut().filter(|_| p.selection == n.CLIPBOARD) {
+            puesto = true;
+            if p.target == n.TARGETS {
+                let hay = [n.TARGETS, n.TIMESTAMP, n.IMAGEN];
+                con.change_property32(modo, p.requestor, donde, atomo, &hay)?;
+            } else if p.target == n.TIMESTAMP {
+                con.change_property32(modo, p.requestor, donde, AtomEnum::INTEGER, &[o.desde])?;
+            } else if p.target != n.IMAGEN {
+                puesto = false;
+            } else if let Some(png) = &o.png {
+                if png.len() <= PEDAZO {
+                    con.change_property8(modo, p.requestor, donde, n.IMAGEN, png)?;
+                } else {
+                    // Avisa cuando se llevan cada pedazo.
+                    let a = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+                    con.change_window_attributes(p.requestor, &a)?;
+                    con.change_property32(modo, p.requestor, donde, n.INCR, &[png.len() as u32])?;
+                    self.entregas.retain(|e| (e.a, e.donde) != (p.requestor, donde));
+                    let hasta = Instant::now() + PACIENCIA;
+                    let (a, datos) = (p.requestor, png.clone());
+                    self.entregas.push(Entrega { a, donde, datos, van: 0, hasta });
+                }
+            } else {
+                o.esperan.push(p);
+                return Ok(());
+            }
+        }
+        let e = SelectionNotifyEvent {
+            response_type: SELECTION_NOTIFY_EVENT,
+            sequence: 0,
+            time: p.time,
+            requestor: p.requestor,
+            selection: p.selection,
+            target: p.target,
+            property: if puesto { donde } else { x11rb::NONE },
+        };
+        con.send_event(false, p.requestor, EventMask::NO_EVENT, e)?;
+        Ok(())
+    }
+
+    /// Se llevaron un pedazo: va el que sigue. Uno vacío dice que no hay más.
+    fn seguir_dando(&mut self, a: Window, donde: Atom) -> Res<()> {
+        let Some(i) = self.entregas.iter().position(|e| (e.a, e.donde) == (a, donde)) else {
+            return Ok(());
+        };
+        let e = &mut self.entregas[i];
+        let hasta = (e.van + PEDAZO).min(e.datos.len());
+        let pedazo = &e.datos[e.van..hasta];
+        self.con.change_property8(PropMode::REPLACE, a, donde, self.nombres.IMAGEN, pedazo)?;
+        let termino = pedazo.is_empty();
+        (e.van, e.hasta) = (hasta, Instant::now() + PACIENCIA);
+        if termino {
+            self.entregas.remove(i);
+        }
+        Ok(())
+    }
+
     fn atender(&mut self, e: Event, llegaron: &mut Vec<Evento>) -> Res<()> {
         let boton = |b: u8| match b {
             1 => Some(Boton::Izquierdo),
@@ -298,6 +395,14 @@ impl X11 {
             _ => None,
         };
         match e {
+            Event::SelectionRequest(p) => self.dar(p)?,
+            // Otro programa copió algo.
+            Event::SelectionClear(e) if e.selection == self.nombres.CLIPBOARD => {
+                self.ofrecida = None;
+            }
+            Event::PropertyNotify(e) if e.window != self.ventana && e.state == Property::DELETE => {
+                self.seguir_dando(e.window, e.atom)?;
+            }
             // De la ventana anterior, si hubo que hacer otra.
             Event::Expose(e) if e.window != self.ventana => {}
             Event::PropertyNotify(e) if e.window != self.ventana => {}
@@ -323,6 +428,7 @@ impl X11 {
                 self.simbolos = self.con.get_keyboard_mapping(min, max - min + 1)?.reply()?;
             }
             Event::KeyPress(e) => {
+                self.hora = e.time;
                 let repetida = self.soltada.take() == Some((e.detail, e.time));
                 let ctrl = e.state.contains(KeyButMask::CONTROL);
                 if let Some(tecla) = self.tecla(e.detail, e.state.into()) {
@@ -331,7 +437,7 @@ impl X11 {
             }
             Event::KeyRelease(e) => self.soltada = Some((e.detail, e.time)),
             Event::ButtonPress(e) => {
-                self.mouse = (e.root_x, e.root_y);
+                (self.mouse, self.hora) = ((e.root_x, e.root_y), e.time);
                 llegaron.push(Evento::Mover((e.event_x as f64, e.event_y as f64)));
                 llegaron.extend(match e.detail {
                     4 => Some(Evento::Rueda(1.0)),
@@ -519,6 +625,9 @@ impl Ventana for X11 {
         while let Some(e) = self.con.poll_for_event()? {
             self.atender(e, llegaron)?;
         }
+        let ahora = Instant::now();
+        self.entregas.retain(|e| ahora < e.hasta);
+        self.con.flush()?;
         Ok(())
     }
 
@@ -527,7 +636,7 @@ impl Ventana for X11 {
     }
 
     fn plazo(&self) -> Option<Instant> {
-        None
+        self.entregas.iter().map(|e| e.hasta).min()
     }
 
     fn lista(&self) -> bool {
@@ -674,6 +783,51 @@ impl Ventana for X11 {
     }
 
     fn cursor(&mut self, _: Option<Borde>) {}
+
+    fn ofrecer(&mut self) -> Res<()> {
+        if self.duena == 0 {
+            self.duena = self.con.generate_id()?;
+            let (clase, opciones) = (WindowClass::INPUT_ONLY, CreateWindowAux::new());
+            let igual = x11rb::COPY_FROM_PARENT;
+            self.con.create_window(
+                0, self.duena, self.raiz, -1, -1, 1, 1, 0, clase, igual, &opciones,
+            )?;
+        }
+        let (cual, desde) = (self.nombres.CLIPBOARD, self.hora);
+        self.con.set_selection_owner(self.duena, cual, desde)?;
+        let es_de_zas = self.con.get_selection_owner(cual)?.reply()?.owner == self.duena;
+        self.ofrecida = es_de_zas.then_some(Ofrecida { desde, png: None, esperan: Vec::new() });
+        Ok(())
+    }
+
+    fn entregar(&mut self, png: Option<Imagen>) -> Res<()> {
+        let Some(o) = &mut self.ofrecida else { return Ok(()) };
+        let esperan = std::mem::take(&mut o.esperan);
+        if png.is_some() {
+            o.png = png;
+        } else {
+            self.con.set_selection_owner(x11rb::NONE, self.nombres.CLIPBOARD, o.desde)?;
+            self.ofrecida = None;
+        }
+        for p in esperan {
+            self.dar(p)?;
+        }
+        Ok(())
+    }
+
+    fn ofrece(&self) -> bool {
+        self.ofrecida.is_some() || !self.entregas.is_empty()
+    }
+
+    fn esconder(&mut self) -> Res<()> {
+        // Todavía pueden llegar avisos sobre ella: con otro número, se ignoran.
+        self.con.destroy_window(std::mem::take(&mut self.ventana))?;
+        for (_, memoria) in self.lienzos.drain(..).filter(|l| l.1 != 0) {
+            self.con.shm_detach(memoria)?;
+        }
+        self.con.flush()?;
+        Ok(())
+    }
 
     fn recordar(&self) {
         if self.completa || self.maximizada || self.ventana == 0 {

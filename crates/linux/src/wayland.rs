@@ -4,6 +4,7 @@ use crate::evento::{
     Borde, Boton, Detras, Evento, LISTA_DE_ARCHIVOS, MAX_LISTA, Medidas, Res, Tecla, Ventana,
 };
 use crate::memoria::Lienzo;
+use crate::portapapeles::{Envio, Imagen, PNG};
 use crate::teclado::Distribucion;
 use crate::{elegir, preferencias};
 use std::fs::File;
@@ -101,6 +102,15 @@ struct Estado {
     arrastran: Option<wl_data_offer::WlDataOffer>,
     /// Lo que acaban de soltar.
     soltaron: Option<wl_data_offer::WlDataOffer>,
+
+    /// El portapapeles, y el permiso para usarlo: la última tecla o el último clic.
+    portapapeles: Option<wl_data_device::WlDataDevice>,
+    permiso: u32,
+    /// Lo que Zas ofrece para pegar, y si el escritorio lo aceptó.
+    fuente: Option<wl_data_source::WlDataSource>,
+    aceptada: bool,
+    /// Por dónde mandarles la imagen a quienes la pidieron.
+    piden: Vec<File>,
 }
 
 /// Qué ofrece quien arrastra algo, o quien copió algo.
@@ -203,6 +213,9 @@ pub struct Wayland {
     /// Cómo fue el último cuadro.
     era_traslucida: bool,
     lista: Option<Lista>,
+    /// La imagen copiada. Nada mientras se prepara.
+    png: Option<Imagen>,
+    envios: Vec<Envio>,
 }
 
 impl Wayland {
@@ -246,7 +259,7 @@ impl Wayland {
             }
         }
         if let (Some(t), Some(a)) = (&e.traslados, &e.asiento) {
-            t.get_data_device(a, &q, ());
+            e.portapapeles = Some(t.get_data_device(a, &q, ()));
         }
         let (w, h) = e.pantalla_logica;
         let [_, _, nw, nh] = preferencias::lugar(LUGAR)
@@ -273,6 +286,8 @@ impl Wayland {
             traslucir: false,
             era_traslucida: false,
             lista: None,
+            png: None,
+            envios: Vec::new(),
         })
     }
 
@@ -458,6 +473,10 @@ impl Ventana for Wayland {
             self.pedir_lista(de)?;
         }
         self.leer_lista();
+        if let Some(png) = &self.png {
+            self.envios.extend(self.e.piden.drain(..).map(|c| Envio::nuevo(c, png.clone())));
+        }
+        self.envios.retain_mut(Envio::seguir);
         if self.e.figuras.is_none() && self.e.entrada != 0 {
             _ = self.dibujar_flecha();
         }
@@ -471,7 +490,8 @@ impl Ventana for Wayland {
 
     fn plazo(&self) -> Option<Instant> {
         let tecla = self.e.apretada.filter(|_| self.e.repetir.is_some()).map(|a| a.2);
-        let lista = self.lista.as_ref().map(|_| Instant::now() + Duration::from_millis(4));
+        let pasando = self.lista.is_some() || !self.envios.is_empty();
+        let lista = pasando.then(|| Instant::now() + Duration::from_millis(4));
         tecla.into_iter().chain(lista).min()
     }
 
@@ -613,6 +633,44 @@ impl Ventana for Wayland {
             self.e.sobre = borde;
             self.e.poner_cursor();
         }
+    }
+
+    fn ofrecer(&mut self) -> Res<()> {
+        let (Some(t), Some(p)) = (&self.e.traslados, &self.e.portapapeles) else { return Ok(()) };
+        let f = t.create_data_source(&self.q, ());
+        f.offer(PNG.into());
+        p.set_selection(Some(&f), self.e.permiso);
+        // El escritorio avisa que la anterior ya no va, y ahí se descarta.
+        self.e.fuente = Some(f);
+        self.e.aceptada = false;
+        self.e.piden.clear();
+        self.png = None;
+        self.con.flush()?;
+        Ok(())
+    }
+
+    fn entregar(&mut self, png: Option<Imagen>) -> Res<()> {
+        if png.is_none() {
+            self.e.piden.clear();
+            if let Some(f) = self.e.fuente.take() {
+                f.destroy();
+            }
+        }
+        self.png = png;
+        // Recién con esto se sabe si el escritorio la aceptó.
+        self.cola.roundtrip(&mut self.e)?;
+        Ok(())
+    }
+
+    fn ofrece(&self) -> bool {
+        (self.e.fuente.is_some() && self.e.aceptada) || !self.envios.is_empty()
+    }
+
+    fn esconder(&mut self) -> Res<()> {
+        self.superficie.attach(None, 0, 0);
+        self.superficie.commit();
+        self.cola.roundtrip(&mut self.e)?;
+        Ok(())
     }
 
     fn recordar(&self) {
@@ -817,7 +875,7 @@ atender!(wl_pointer::WlPointer, (), |e, objeto, evento, _extra, _q| {
                 _ => return,
             };
             if state == WEnum::Value(ButtonState::Pressed) {
-                e.ultimo_clic = serial;
+                (e.ultimo_clic, e.permiso) = (serial, serial);
                 e.llegaron.push(Evento::Apretar(boton));
             } else {
                 e.llegaron.push(Evento::Soltar(boton));
@@ -872,7 +930,8 @@ atender!(wl_keyboard::WlKeyboard, (), |e, _objeto, evento, _extra, _q| {
             // Ninguna distribución pasa de unos cientos de KB.
             e.mapa = (size < 4 << 20).then(|| (fd.into(), size as usize));
         }
-        T::Key { key, state: WEnum::Value(KeyState::Pressed), .. } => {
+        T::Key { serial, key, state: WEnum::Value(KeyState::Pressed), .. } => {
+            e.permiso = serial;
             let Some(tecla) = e.tecla(key) else {
                 e.apretada = None;
                 return;
@@ -913,8 +972,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Estado {
             o.data::<Oferta>().is_some_and(que)
         };
         match evento {
-            // Lo que haya en el portapapeles no se usa.
-            T::Selection { id: Some(o) } => o.destroy(),
+            // Lo que haya en el portapapeles no se usa. Pero si avisan, es que aceptaron lo de Zas.
+            T::Selection { id: Some(o) } => {
+                e.aceptada = true;
+                o.destroy();
+            }
             T::Enter { serial, id: Some(o), .. } => {
                 let sirve = oferta(&o, |o| o.archivos.load(Relaxed));
                 o.accept(serial, sirve.then(|| LISTA_DE_ARCHIVOS.into()));
@@ -950,6 +1012,24 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Estado {
         wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, Oferta::default()),
     ]);
 }
+
+atender!(wl_data_source::WlDataSource, (), |e, fuente, evento, _extra, _q| {
+    let es_la_ultima = e.fuente.as_ref() == Some(fuente);
+    match evento {
+        // Si es por otra cosa, al soltarlo ahí mismo se enteran de que no hay nada.
+        wl_data_source::Event::Send { mime_type, fd } if mime_type == PNG && es_la_ultima => {
+            e.piden.push(fd.into());
+        }
+        // Otro programa copió algo.
+        wl_data_source::Event::Cancelled => {
+            fuente.destroy();
+            if es_la_ultima {
+                e.fuente = None;
+            }
+        }
+        _ => {}
+    }
+});
 
 atender!(wl_data_offer::WlDataOffer, Oferta, |_e, _objeto, evento, oferta, _q| {
     match evento {

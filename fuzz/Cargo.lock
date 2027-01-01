@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "zas-nucleo"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "image",
  "libwebp-sys",

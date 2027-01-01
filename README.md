@@ -21,7 +21,7 @@ Sibling of **[Pidi](https://github.com/reiterstahl/pidi)**, the PDF reader, and 
 
 **[⬇ Download Zas 1.9.0 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.9.0/Instalar-Zas-1.9.0.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.9.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.9.0/Zas-portable-1.9.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.9.0-mac-beta) · [For Linux (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.9.0-linux-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.9.0/Zas-portable-1.9.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -177,7 +177,7 @@ Earlier runs, on the desktop: Zas 1.3.0 with [default options](docs/resultados/2
 - **Zoom:** scroll towards the cursor, drag to move around, double-click for actual size.
 - **Formats:** JPEG, PNG, WebP, GIF, BMP, HEIC, AVIF and SVG. Animated GIF, WebP, PNG and SVG files play, and you choose from the menu whether they repeat.
 - **SVG drawn for your screen**, text included, and sharp up to 8192 pixels when you zoom in. Zas never opens other files or websites that a drawing points to, and does not run its scripts.
-- **Copy and paste:** <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the whole image, at full size and rotated the way you see it, to paste it into another program. Transparent parts stay transparent where the other program supports it, and turn white where it does not. You can still paste after closing Zas. Windows and Linux only for now.
+- **Copy and paste:** <kbd>Ctrl</kbd>+<kbd>C</kbd>, or <kbd>⌘</kbd>+<kbd>C</kbd> on Mac, copies the whole image, at full size and rotated the way you see it, to paste it into another program. Transparent parts stay transparent where the other program supports it, and turn white where it does not. You can still paste after closing Zas.
 - **True colors:** embedded color profiles, such as the Display P3 of iPhone photos, are converted to sRGB.
 - **Phone photos the right way up**, thanks to EXIF orientation.
 - **Full screen or window:** drag the window from anywhere on the photo. Zas remembers the mode, position and size you used last.
@@ -208,7 +208,7 @@ The installer is not code-signed, so Windows SmartScreen may show a warning. The
 
 ### Mac (beta)
 
-For macOS 12 or later, on Apple Silicon or Intel. Download `Zas-1.5.2-mac.dmg` from [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.5.2-mac-beta) and drag Zas onto Applications. The beta has no Apple signature, so macOS blocks it the first time: the file `Leeme - Read me.txt`, inside the download, explains how to open it.
+For macOS 12 or later, on Apple Silicon or Intel. Download `Zas-1.9.0-mac.dmg` from [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.9.0-mac-beta) and drag Zas onto Applications. The beta has no Apple signature, so macOS blocks it the first time: the file `Leeme - Read me.txt`, inside the download, explains how to open it.
 
 It has been tested on macOS 15 and 26, on GitHub's machines. The background options and the opening effect are not on Mac yet.
 
@@ -255,7 +255,7 @@ Zas does not collect or send any data. It never connects to the Internet, does n
 | Rotate clockwise (the file is not changed) | <kbd>R</kbd> | |
 | Full screen / window | <kbd>F</kbd> or <kbd>F11</kbd> | In full screen, click outside the photo |
 | Opening effect on / off | <kbd>E</kbd> | |
-| Copy the image (Windows and Linux) | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Options menu |
+| Copy the image | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Options menu |
 | Open another image | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
 | Options menu | <kbd>Menu</kbd> or <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
 | Close | <kbd>Esc</kbd> | |

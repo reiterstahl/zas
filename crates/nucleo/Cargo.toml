@@ -10,7 +10,7 @@ image = { version = "0.25", default-features = false, features = ["png", "webp",
 memchr = "2"
 libwebp-sys = { version = "0.14.5", default-features = false, features = ["std"] }
 moxcms = "0.9"
-turbojpeg = { version = "1.6", default-features = false, features = ["cmake", "require-simd"] }
+turbojpeg = { version = "1.7", default-features = false, features = ["cmake", "require-simd"] }
 png = "0.18"
 resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "raster-images", "system-fonts", "text"] }
 # Las mismas que ya usa resvg, para leer las animaciones de los SVG.

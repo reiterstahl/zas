@@ -204,6 +204,8 @@ Necesita Windows 10 o posterior, de 64 bits.
 
 También está en la [Microsoft Store](https://apps.microsoft.com/detail/9NP0B3XFZH30), como **Zas Image Viewer**: ahí se instala sin advertencias y se actualiza sola. Con el instalador, las fotos abren un poco más rápido: en una PC con Windows 11, con una foto de 24 MP en 4K, la de la Store tardó unos 20 ms más por apertura (66 ms contra 44).
 
+Con [winget](https://learn.microsoft.com/es-es/windows/package-manager/winget/): `winget install Centeran.Zas`. Puede ir algunas versiones atrás.
+
 El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.9.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
 ### Mac (beta)

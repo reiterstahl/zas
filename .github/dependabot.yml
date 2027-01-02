@@ -29,6 +29,10 @@ updates:
       interval: monthly
       time: "09:00"
       timezone: America/Costa_Rica
+    ignore:
+      # Se queda en la 8 a propósito: su glibc vieja es la que deja usar Zas en casi cualquier distribución.
+      - dependency-name: almalinux
+        update-types: ["version-update:semver-major"]
     groups:
       imagenes:
         patterns: ["*"]

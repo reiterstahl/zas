@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Para compilar contra una glibc vieja (2.28), y que así funcione en casi cualquier distribución.
-FROM almalinux:8 AS compilar
+FROM almalinux:8@sha256:2d0f2eb2a83cc09dbc2eb92fade4dbe8f709628149e81aa00aec70630406603b AS compilar
 RUN dnf install -y --enablerepo=powertools gcc gcc-c++ cmake make nasm && dnf clean all
 COPY --from=zas-compilar /usr/local/rustup /usr/local/rustup
 COPY --from=zas-compilar /usr/local/cargo /usr/local/cargo
